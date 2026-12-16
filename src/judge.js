@@ -78,9 +78,14 @@ export function judgeChecklist(input) {
   const verdict = passed === items.length ? 'PASS' : passed > 0 ? 'PARTIAL' : 'FAILED';
   const pendingLabels = items.filter((i) => i.status !== 'pass').map((i) => i.label);
   const prefix = recorded ? 'RECORDED JUDGE CHECKLIST (not live)' : 'JUDGE DEMO';
+  // Checklist count != flow count: these 5 items are IP diff (F4) +
+  // F1/F2/F5 + CSP bypass (no F3), while the session badge counts
+  // verified flows among F1-F5. Name the set so x/5 vs y/5 never
+  // looks contradictory (Today review 2026-12-17).
+  const setNote = 'checklist items = IP diff + F1/F2/F5 + CSP bypass, not the F1–F5 flow count';
   const headline = verdict === 'PASS'
-    ? `✓ ${prefix} PASS — ${passed}/${items.length} demo checklist items verified${recorded ? ' in the recorded run' : ' live this session'}.`
-    : `${verdict === 'PARTIAL' ? '◐' : '✗'} ${prefix} ${verdict} — ${passed}/${items.length} demo checklist items verified. Pending: ${pendingLabels.join('; ')}. Nothing was sent directly as a fallback.`;
+    ? `✓ ${prefix} PASS — ${passed}/${items.length} Judge checklist items passed${recorded ? ' in the recorded run' : ' live this session'} (${setNote}).`
+    : `${verdict === 'PARTIAL' ? '◐' : '✗'} ${prefix} ${verdict} — ${passed}/${items.length} Judge checklist items passed (${setNote}). Pending: ${pendingLabels.join('; ')}. Nothing was sent directly as a fallback.`;
 
   return { source: recorded ? 'recorded' : 'live', verdict, passed, total: items.length, items, latencyRows, headline };
 }

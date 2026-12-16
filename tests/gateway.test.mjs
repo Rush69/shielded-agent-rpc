@@ -527,6 +527,7 @@ test('judge checklist keeps failed/missing items pending, never PASS', () => {
   });
   assert.equal(check.verdict, 'PARTIAL');
   assert.match(check.headline, /Pending:/);
+  assert.match(check.headline, /Judge checklist items passed \(checklist items = IP diff \+ F1\/F2\/F5 \+ CSP bypass, not the F1–F5 flow count\)/);
   assert.match(check.headline, /Direct fetch to unapproved host denied/);
   assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pending');
   assert.equal(check.latencyRows[2].shielded, '—');

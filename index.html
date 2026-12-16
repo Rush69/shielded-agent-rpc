@@ -69,7 +69,7 @@
     <p class="tagline">BNB Chain agent traffic via Nym — privacy you can inspect.</p>
     <div class="status-strip" aria-live="polite">
       <p id="tunnel-pill" class="pill pill-idle">Tunnel idle · no request is using Nym</p>
-      <p id="verified-badge" class="pill pill-badge">0 verified this session</p>
+      <p id="verified-badge" class="pill pill-badge">0/5 flows verified live this session</p>
       <p id="network-badge" class="pill pill-network">BSC testnet · 97</p>
     </div>
   </div>
@@ -177,13 +177,13 @@
   <section id="tab-report" class="tab">
     <div class="card">
       <h2>Routing Report</h2>
-      <p class="coverage"><span id="coverage-score">0 shielded flows verified</span></p>
-      <p class="muted" id="coverage-sub">of 5 configured</p>
+      <p class="coverage"><span id="coverage-score">0 of 5 flows verified live this session</span></p>
+      <p class="muted" id="coverage-sub">Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass).</p>
       <div id="report-pending" class="pending-box hidden"></div>
       <div class="count-row" aria-label="Flow counts">
-        <div class="count"><strong id="count-declared">5</strong><span>Declared</span></div>
-        <div class="count"><strong id="count-configured">5</strong><span>Configured</span></div>
-        <div class="count"><strong id="count-verified">0</strong><span>Verified</span></div>
+        <div class="count"><strong id="count-declared">5</strong><span>Declared flows</span></div>
+        <div class="count"><strong id="count-configured">5</strong><span>Configured flows</span></div>
+        <div class="count"><strong id="count-verified">0</strong><span>Verified flows (session)</span></div>
       </div>
       <p class="muted">Verified = at least one successful, response-validated
       shielded request in this session (F5: eth_getLogs only). It does not mean

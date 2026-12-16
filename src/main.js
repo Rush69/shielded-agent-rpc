@@ -167,7 +167,7 @@ function renderProof() {
   const badge = $('verified-badge');
   if (badge) {
     const n0 = proof.verifiedShieldedFlows;
-    badge.textContent = n0 ? `✓ ${n0} verified this session` : '0 verified this session';
+    badge.textContent = `${n0 ? '✓ ' : ''}${n0}/${FLOWS.length} flows verified live this session`;
     badge.classList.toggle('pill-badge-ok', n0 > 0);
   }
   if (proof.hasProof) {
@@ -177,7 +177,7 @@ function renderProof() {
       : '✗ Nothing verified yet this session — failures below are shown, not hidden.';
     summary.innerHTML = `
       <p class="proof-head">${escapeHtml(verdict)}</p>
-      <p class="meta">${n} of 5 configured checks verified. Recorded past runs are separate, in the Report tab.</p>
+      <p class="meta">Flow count: ${n} of ${FLOWS.length} declared flows (F1–F5) verified live this session. The Judge demo checklist is a different count — its 5 items are IP diff (F4) + F1/F2/F5 + CSP bypass (no F3) — so the two x/5 numbers can differ. Recorded past runs are separate, in the Report tab.</p>
       <ul class="proof-latest">${proof.latest.map((e) => `
         <li><span class="${e.status === 'ok' ? 'ok' : e.status === 'failed' ? 'bad' : ''}">${escapeHtml(plainLabel(e.flowId))} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
         · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`).join('')}
@@ -446,7 +446,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.4', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.5', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -535,8 +535,8 @@ function renderReport() {
   const r = buildReport();
   const n = r.coverage.verifiedFlows;
   // Lead with the verified count (Today hierarchy), narrow claim under it.
-  $('coverage-score').textContent = `${n} shielded flow${n === 1 ? '' : 's'} verified`;
-  $('coverage-sub').textContent = `of ${r.coverage.configuredFlows} configured · ${r.claim}`;
+  $('coverage-score').textContent = `${n} of ${r.coverage.configuredFlows} flows verified live this session`;
+  $('coverage-sub').textContent = `Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass). ${r.claim}`;
   $('count-declared').textContent = r.coverage.declaredFlows;
   $('count-configured').textContent = r.coverage.configuredFlows;
   $('count-verified').textContent = r.coverage.verifiedFlows;
@@ -551,7 +551,7 @@ function renderReport() {
     <p class="section-label" style="margin-top:0">Reliability — multi-run Judge demo history</p>
     <p class="muted small">${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs
     (${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS)${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
-    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${x.passed}/${x.total}</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>`;
+    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${x.passed}/${x.total} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>`;
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);
     const obs = f.lastObserved;
