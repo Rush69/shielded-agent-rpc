@@ -263,3 +263,15 @@ keys. Sample wallet is a public read-only address.
   runtime is already cached, and retry always arms a fresh gateway
   (tunnel rebuild on a fresh runtime instance, consumed once).
   Claims unchanged: verified only after live Nym success.
+
+## Status v0.3.1 (16 Dec 2026)
+
+- Gemini highest-impact: Judge demo is now a complete rubric
+  checklist — source-IP diff (F4), F1/F2/F5 shielded results with a
+  clearnet-baseline vs Nym latency table (labelled baseline runs
+  first, total attempt time, privacy cost only when both sides
+  ran), and the bypass test automatic as the final step. PASS
+  only when all five items pass; failed/missing items stay named
+  as pending in the checklist. Recorded evidence renders the same
+  verdict template from captured data only (IP diff + F1/F2;
+  F5/bypass/clearnet latency pending there too, labelled not live).

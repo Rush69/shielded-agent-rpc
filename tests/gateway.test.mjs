@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
 import { shieldedRequest, getLog, withAttemptCap } from '../src/gateway.js';
 import { buildReport, proofFromLog } from '../src/report.js';
+import { judgeChecklist, entriesLatencyMs } from '../src/judge.js';
+import { RECORDED_EVIDENCE } from '../src/recorded.js';
 
 test('registry declares 5 flows, 4 configured, 2 exceptions', () => {
   assert.equal(FLOWS.length, 5);
@@ -391,7 +393,6 @@ test('rebuild uses fresh WASM module instance per setup attempt', async () => {
 });
 
 
-import { RECORDED_EVIDENCE } from '../src/recorded.js';
 
 test('recorded evidence is labelled not-live, redacted, never counted verified', () => {
   assert.equal(RECORDED_EVIDENCE.label, 'Recorded, not live');
@@ -467,4 +468,42 @@ test('armFreshGateway rebuilds once on next shielded request, then consumed', as
   const second = await shieldedRequest('F1', { tunnelSetup: setup });
   assert.equal(second.entry.status, 'ok');
   assert.equal(setups, 1);
+});
+
+test('judge checklist PASS only when IP diff, F1/F2/F5 and bypass all pass', () => {
+  const flows = ['F1', 'F2', 'F5'].map((id) => ({
+    id, label: id, shieldedOk: true, attempted: true,
+    clearnetMs: 200, shieldedMs: 5200, result: 'ok via Nym',
+  }));
+  const check = judgeChecklist({
+    source: 'live', ip: { clear: '1.2.3.4', shielded: '5.6.7.8' },
+    flows, bypass: { status: 'blocked' },
+  });
+  assert.equal(check.verdict, 'PASS');
+  assert.equal(check.passed, 5);
+  assert.equal(check.latencyRows[0].overhead, '+5.0s');
+});
+
+test('judge checklist keeps failed/missing items pending, never PASS', () => {
+  const check = judgeChecklist({
+    source: 'live', ip: { clear: '1.2.3.4', shielded: null },
+    flows: [{ id: 'F1', label: 'Chain', shieldedOk: true, attempted: true, clearnetMs: 100, shieldedMs: 1100 }],
+    bypass: { status: 'failed-unproven' },
+  });
+  assert.equal(check.verdict, 'PARTIAL');
+  assert.match(check.headline, /Pending:/);
+  assert.match(check.headline, /Bypass denied/);
+  assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pending');
+  assert.equal(check.latencyRows[2].shielded, '—');
+});
+
+test('recorded checklist uses same template and cannot claim live PASS', () => {
+  const check = judgeChecklist(RECORDED_EVIDENCE.judge);
+  assert.equal(check.source, 'recorded');
+  assert.match(check.headline, /RECORDED JUDGE CHECKLIST \(not live\) PARTIAL/);
+  assert.equal(check.items.find((i) => i.id === 'ip-diff').status, 'pass');
+  assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pending');
+  assert.equal(check.items.find((i) => i.id === 'bypass').status, 'pending');
+  assert.equal(entriesLatencyMs([{ latencyMs: 100 }, { latencyMs: 250 }]), 350);
+  assert.equal(entriesLatencyMs([]), null);
 });

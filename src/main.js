@@ -3,6 +3,7 @@ import { FLOWS } from './flows.js';
 import { installLeakGuard, bypassTest, onLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
+import { judgeChecklist, entriesLatencyMs } from './judge.js';
 import {
   waitCheckpoint, REASSURANCE_COPY, DECISION_COPY, RETRY_LABEL,
   cancelCopy, cancelledVerdict, failureVerdict,
@@ -187,7 +188,8 @@ function startWait(title, flowIds) {
   decisionAck = false;
   $('wait-flows').innerHTML = flowIds.map((id) => {
     const f = FLOWS.find((x) => x.id === id);
-    return `<li id="wait-${id}">◌ ${f ? f.plain : id} <span class="ms">(${id})</span></li>`;
+    const label = id === 'BYPASS' ? 'Bypass denied — final step' : (f ? f.plain : id);
+    return `<li id="wait-${id}">◌ ${label} <span class="ms">(${id})</span></li>`;
   }).join('');
   const started = Date.now();
   clearInterval(waitTimer);
@@ -311,41 +313,97 @@ for (const task of TASKS) {
 }
 
 
-// Judge demo preset: one tap, verdict-first sequence above the fold.
-// Clearnet IP (labelled baseline) -> shielded chain+price -> shielded
-// IP. Honest failure at any step: verdict says so, no clearnet
-// fallback for shielded steps, recorded evidence stays separate.
+// Judge demo preset (Gemini highest-impact): one tap, complete
+// rubric checklist. Labelled clearnet baseline (IP + F1/F2/F5
+// latency) -> same flows shielded -> shielded IP -> bypass test
+// automatic as the final step. Verdict template shared with the
+// recorded-evidence panel (judge.js): PASS only if every item
+// passes; failures stay pending in the checklist, never hidden,
+// and shielded steps never fall back to clearnet.
+function renderJudgeChecklist(check) {
+  const icon = { pass: '✓', fail: '✗', pending: '◌' };
+  return `<p class="judge-headline">${escapeHtml(check.headline)}</p>
+    <ul class="judge-checklist">${check.items.map((i) => `
+      <li class="judge-${i.status}"><strong>${icon[i.status]} ${escapeHtml(i.label)}</strong>
+      — ${escapeHtml(i.detail)}</li>`).join('')}
+    </ul>
+    <table class="latency-table">
+      <caption>Latency — clearnet baseline vs Nym (total attempt time)</caption>
+      <thead><tr><th>Flow</th><th>Clearnet</th><th>Nym</th><th>Privacy cost</th></tr></thead>
+      <tbody>${check.latencyRows.map((r) => `<tr>
+        <td>${escapeHtml(r.label)} (${r.id})</td><td>${r.clearnet}</td>
+        <td>${r.shielded}</td><td>${r.overhead}</td></tr>`).join('')}
+      </tbody>
+    </table>
+    <p class="meta">Evidence log + Routing Report below. Recorded past runs use this same checklist in the Report tab, labelled not live.</p>`;
+}
+
 $('judge-demo').addEventListener('click', async () => {
   setMode('shielded');
   setBusy(true);
-  const signal = startWait('Judge demo — full proof sequence', ['F4', 'F1', 'F2']);
+  const signal = startWait('Judge demo — full proof sequence', ['F4', 'F1', 'F2', 'F5', 'BYPASS']);
   const el = $('task-result');
   el.classList.remove('hidden');
   el.textContent = 'Running judge demo…';
+  const flowData = {};
+  const resultText = {
+    F1: (r) => (r.blockNumber != null ? `BSC testnet block ${r.blockNumber.toLocaleString()} returned via Nym.` : null),
+    F2: (r) => (r.bnbUsd != null ? `BNB $${r.bnbUsd} returned via Nym.` : null),
+    F5: (r) => (r.logQuery ? `${r.logQuery.matchCount} matching WBNB log(s) in blocks ${r.logQuery.fromBlock.toLocaleString()}–${r.logQuery.toBlock.toLocaleString()} via Nym (eth_getLogs, not an explorer).` : null),
+  };
   try {
     stage('Baseline step · Checking the IP providers see WITHOUT Nym (labelled clearnet).');
-    const clear = await runFlow('F4', { mode: 'clearnet', signal });
-    let block = null; let price = null;
-    for (const flowId of ['F1', 'F2']) {
+    const clearIp = await runFlow('F4', { mode: 'clearnet', signal });
+    for (const flowId of ['F1', 'F2', 'F5']) {
+      if (signal.aborted) break;
+      stage(`Baseline step · ${plainLabel(flowId)} WITHOUT Nym (labelled clearnet latency).`);
+      const r = await runFlow(flowId, { mode: 'clearnet', signal });
+      flowData[flowId] = { clearnetMs: entriesLatencyMs(r.entries) };
+    }
+    for (const flowId of ['F1', 'F2', 'F5']) {
       if (signal.aborted) break;
       stage(`Step 3 of 3 · ${plainLabel(flowId)} through Nym…`);
       const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage });
-      if (flowId === 'F1') block = r.blockNumber;
-      if (flowId === 'F2') price = r.bnbUsd;
+      const ok = flowId === 'F5' ? !!r.logQuery
+        : flowId === 'F1' ? r.blockNumber != null : r.bnbUsd != null;
+      flowData[flowId] = {
+        ...flowData[flowId],
+        id: flowId,
+        label: FLOWS.find((f) => f.id === flowId)?.plain,
+        shieldedMs: entriesLatencyMs(r.entries),
+        shieldedOk: ok,
+        attempted: true,
+        result: resultText[flowId](r),
+      };
       flowDone(flowId, r.entries);
     }
     stage('Step 3 of 3 · IP comparison (F4) through Nym…');
-    const shielded = signal.aborted ? { ip: null, entries: [] }
+    const shieldedIp = signal.aborted ? { ip: null, entries: [] }
       : await runFlow('F4', { mode: 'shielded', signal, onStage: stage });
-    flowDone('F4', shielded.entries?.length ? shielded.entries : clear.entries);
+    flowDone('F4', shieldedIp.entries?.length ? shieldedIp.entries : clearIp.entries);
+    // Bypass denied: automatic final step, even when shielded steps
+    // failed — it needs no tunnel, and skipping it would hide a
+    // rubric item. Only a user cancel stops it.
+    let bypass = { status: 'not-run' };
+    if (!signal.aborted) {
+      stage('Final step · Bypass test — deliberate direct fetch must be blocked by CSP…');
+      bypass = await bypassTest();
+      const li = $('wait-BYPASS');
+      if (li) {
+        li.classList.add('done');
+        li.classList.toggle('failed', bypass.status !== 'blocked');
+        li.innerHTML = `${bypass.status === 'blocked' ? '✓' : '✗'} Bypass denied — final step <span class="ms">${escapeHtml(bypass.status)}</span>`;
+      }
+    }
     if (signal.aborted) {
       el.textContent = `Judge demo cancelled. ${cancelCopy(runtimeCached)} Nothing was sent directly as a fallback.`;
-    } else if (clear.ip && shielded.ip && clear.ip !== shielded.ip && block != null) {
-      el.textContent = `✓ JUDGE DEMO PASS — providers saw ${shielded.ip} via Nym, not your ${clear.ip}. BSC testnet block ${block.toLocaleString()}${price != null ? `, BNB $${price}` : ''}, fetched through the mixnet. Evidence log + Report below.`;
-    } else if (block != null || shielded.ip) {
-      el.textContent = `◐ JUDGE DEMO PARTIAL — ${block != null ? `chain status verified via Nym (block ${block.toLocaleString()}). ` : ''}${!shielded.ip ? 'Shielded IP echo failed this run, so no source-IP proof. ' : ''}${clear.ip && shielded.ip && clear.ip === shielded.ip ? 'Same IP both paths — routing evidence failed. ' : ''}Failure is in the banner/log, not hidden. Retry shielded — fresh gateway, or see recorded evidence in Report.`;
     } else {
-      el.textContent = '✗ JUDGE DEMO FAILED this run — Nym route did not complete. Nothing was sent directly as a fallback. Outcome: not verified. Stage: connecting/sending via Nym did not complete. Retry shielded — fresh gateway, or see recorded evidence (labelled, not live) in Report.';
+      el.innerHTML = renderJudgeChecklist(judgeChecklist({
+        source: 'live',
+        ip: { clear: clearIp.ip, shielded: shieldedIp.ip },
+        flows: ['F1', 'F2', 'F5'].map((id) => flowData[id] || { id, attempted: false }),
+        bypass,
+      }));
     }
   } finally {
     endWait();
@@ -409,6 +467,7 @@ function renderRecorded() {
       <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>
       ${escapeHtml(x.result)}</li>`).join('')}
     </ul>
+    ${renderJudgeChecklist(judgeChecklist(r.judge))}
     <p class="muted small"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
     <p class="muted small"><strong>Bypass denied:</strong> ${escapeHtml(r.bypass.detail)}</p>

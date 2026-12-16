@@ -34,6 +34,21 @@ export const RECORDED_EVIDENCE = {
       latency: 'F1 0.6s / 21.6s, F2 15.2s (api.coingecko.com)',
     },
   ],
+  // Same verdict template as the live Judge demo (judge.js), fed
+  // only with what was actually captured: IP diff + F1/F2 shielded
+  // latencies. F5, clearnet latencies and bypass were not captured
+  // in these runs, so they stay pending in the recorded checklist
+  // too — recorded evidence never upgrades itself.
+  judge: {
+    source: 'recorded',
+    ip: { clear: '•••.5', shielded: '•••.50', changed: true },
+    flows: [
+      { id: 'F1', label: 'Chain status check', shieldedOk: true, attempted: true, clearnetMs: null, shieldedMs: 1100, result: 'BSC testnet block 148,774,487 returned via Nym (2026-12-16 14:55 WIB, v0.1.2; tunnel setup 16.5s separate).' },
+      { id: 'F2', label: 'BNB price', shieldedOk: true, attempted: true, clearnetMs: null, shieldedMs: 5500, result: 'BNB $431.48 returned via Nym (2026-12-16 14:55 WIB, v0.1.2).' },
+      { id: 'F5', label: 'Event log query', shieldedOk: false, attempted: false, clearnetMs: null, shieldedMs: null, result: null },
+    ],
+    bypass: { status: 'live-check-only' },
+  },
   // Bypass-denied proof is a live check, not a recorded claim: it
   // only passes in a session where the browser fires a CSP
   // securitypolicyviolation for the deliberate direct fetch.
