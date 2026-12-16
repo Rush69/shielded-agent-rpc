@@ -336,3 +336,6 @@ no private keys. Sample addresses/contracts are public read-only.
 
 ## Status v0.4.5 (17 Dec 2026) — count labels disambiguated
 - Session badge / Proof / Routing Report now say "x/5 flows verified live this session" (declared flows F1–F5). Judge demo headline says "x/5 Judge checklist items passed (checklist items = IP diff + F1/F2/F5 + CSP bypass, not the F1–F5 flow count)" — the two x/5 counts are different sets (checklist has no F3, adds bypass), so they can legitimately differ (e.g. 1/5 flows vs 2/5 checklist).
+
+## Status v0.4.6 (17 Dec 2026) — sticky badge overlap fix
+- Sticky topbar got defined padding/bottom edge/shadow; html scroll-padding-top and section/card scroll-margin-top reserve the full topbar height (176px, 216px on narrow phones) so section titles land below the badge strip, never underneath. Tab switches start at top.

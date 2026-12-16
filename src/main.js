@@ -37,6 +37,7 @@ function activateTab(name) {
   });
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
   if (name === 'report') renderReport();
+  window.scrollTo({ top: 0 });
 }
 document.querySelectorAll('.tabbar button').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -446,7 +447,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.5', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.6', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
