@@ -286,6 +286,8 @@ keys. Sample wallet is a public read-only address.
   verdict template from captured data only (IP diff + F1/F2;
   F5/bypass/clearnet latency pending there too, labelled not live).
 
+## Status v0.3.4 (16 Dec 2026) — Cemong AI-SQA fixes: precise CSP/threat wording, narrowed claims, bypass blockedURI match, active WBNB sample + eth_call totalSupply, SDK pinned 3.1.2, viem removed, recorded hash + reliability note, baseline-correlation disclosure.
+
 ## Status v0.3.3 (16 Dec 2026)
 
 - Cancel fix: phone Judge demo Cancel looked dead during tunnel

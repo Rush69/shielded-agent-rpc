@@ -64,7 +64,7 @@ export function judgeChecklist(input) {
   const bypassStatus = input.bypass?.status;
   items.push({
     id: 'bypass',
-    label: 'Bypass denied (final step)',
+    label: 'Direct fetch to unapproved host denied (CSP, final step)',
     status: bypassStatus === 'blocked' ? 'pass'
       : bypassStatus === 'not-blocked' ? 'fail' : 'pending',
     detail: bypassStatus === 'blocked'
@@ -79,8 +79,8 @@ export function judgeChecklist(input) {
   const pendingLabels = items.filter((i) => i.status !== 'pass').map((i) => i.label);
   const prefix = recorded ? 'RECORDED JUDGE CHECKLIST (not live)' : 'JUDGE DEMO';
   const headline = verdict === 'PASS'
-    ? `✓ ${prefix} PASS — ${passed}/${items.length} rubric items verified${recorded ? ' in the recorded run' : ' live this session'}.`
-    : `${verdict === 'PARTIAL' ? '◐' : '✗'} ${prefix} ${verdict} — ${passed}/${items.length} rubric items verified. Pending: ${pendingLabels.join('; ')}. Nothing was sent directly as a fallback.`;
+    ? `✓ ${prefix} PASS — ${passed}/${items.length} demo checklist items verified${recorded ? ' in the recorded run' : ' live this session'}.`
+    : `${verdict === 'PARTIAL' ? '◐' : '✗'} ${prefix} ${verdict} — ${passed}/${items.length} demo checklist items verified. Pending: ${pendingLabels.join('; ')}. Nothing was sent directly as a fallback.`;
 
   return { source: recorded ? 'recorded' : 'live', verdict, passed, total: items.length, items, latencyRows, headline };
 }

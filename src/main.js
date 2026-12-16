@@ -191,7 +191,7 @@ function startWait(title, flowIds) {
   decisionAck = false;
   $('wait-flows').innerHTML = flowIds.map((id) => {
     const f = FLOWS.find((x) => x.id === id);
-    const label = id === 'BYPASS' ? 'Bypass denied — final step' : (f ? f.plain : id);
+    const label = id === 'BYPASS' ? 'Direct fetch to unapproved host denied (CSP) — final step' : (f ? f.plain : id);
     return `<li id="wait-${id}">◌ ${label} <span class="ms">(${id})</span></li>`;
   }).join('');
   const started = Date.now();
@@ -407,7 +407,7 @@ $('judge-demo').addEventListener('click', async () => {
       if (li) {
         li.classList.add('done');
         li.classList.toggle('failed', bypass.status !== 'blocked');
-        li.innerHTML = `${bypass.status === 'blocked' ? '✓' : '✗'} Bypass denied — final step <span class="ms">${escapeHtml(bypass.status)}</span>`;
+        li.innerHTML = `${bypass.status === 'blocked' ? '✓' : '✗'} Direct fetch to unapproved host denied (CSP) — final step <span class="ms">${escapeHtml(bypass.status)}</span>`;
       }
     }
     if (signal.aborted) {
@@ -476,7 +476,7 @@ function renderRecorded() {
   const liveState = getTunnelState();
   $('recorded-evidence').innerHTML = `
     <p class="section-label" style="margin-top:0">Recorded evidence — recorded, not live</p>
-    <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p>
+    <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p><p class="muted small mono">Recorded content SHA-256: ${escapeHtml(r.contentSha256 || 'n/a')}</p><p class="muted small">${escapeHtml(r.reliability || '')}</p>
     <ul class="recorded-list">${r.runs.map((x) => `<li>
       <strong>${escapeHtml(x.flowId)} ${escapeHtml(x.flow)}</strong> · ${escapeHtml(x.at)} · build ${escapeHtml(x.build)}<br>
       <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>
@@ -485,7 +485,7 @@ function renderRecorded() {
     ${renderJudgeChecklist(judgeChecklist(r.judge))}
     <p class="muted small"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
-    <p class="muted small"><strong>Bypass denied:</strong> ${escapeHtml(r.bypass.detail)}</p>
+    <p class="muted small"><strong>Bypass check:</strong> ${escapeHtml(r.bypass.detail)}</p>
     <div class="row">
       <button id="recorded-live-retry" class="btn" ${abort ? 'disabled' : ''}>${abort ? 'Live run in progress…' : 'Live retry — fresh gateway (shielded F1+F2)'}</button>
       <button id="recorded-bypass" class="btn">Run bypass test</button>

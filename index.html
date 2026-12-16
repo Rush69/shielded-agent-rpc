@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Shielded Agent RPC — BNB Chain agent traffic via Nym</title>
-<meta name="description" content="An AI agent that can act on BNB Chain without broadcasting who is asking. All declared outbound flows route through the Nym mixnet, with an inspectable Routing Report." />
+<meta name="description" content="An AI agent that can read BNB Chain state without broadcasting who is asking. In shielded mode, declared outbound flows route through the Nym mixnet, with an inspectable Routing Report." />
 <!--
   Content-Security-Policy: browser enforcement layer.
   connect-src: this origin, the declared flow destinations (reachable
@@ -76,16 +76,16 @@
       <h2 class="hero-title">Private RPC for BNB Chain agents</h2>
       <p class="path" aria-label="Request path">Agent <span aria-hidden="true">→</span> Nym mixnet <span aria-hidden="true">→</span> BNB Chain</p>
       <p class="hero-copy">Send one shielded request — the first send downloads
-      the shielded runtime (~18 MB) and connects to Nym. Every declared flow
-      then leaves through one gateway via the mixnet, and the wait is shown
+      the shielded runtime (~18 MB) and connects to Nym. In shielded mode,
+      declared flows then leave through one gateway via the mixnet, and the wait is shown
       honestly, with no fake progress.</p>
       <div class="primary-row">
         <button id="judge-demo" class="btn btn-primary btn-hero">▶ Judge demo — run full proof</button>
       </div>
-      <p class="meta">One tap, complete rubric checklist: labelled clearnet baseline (IP + chain/price/log latency) → same flows through Nym → your IP through Nym → bypass test last. Verdict first, pending items named, evidence below. First run downloads the shielded runtime (~18 MB); tunnel wait is shown honestly.</p>
+      <p class="meta">One tap, complete demo checklist (mapped to the Nym rubric): labelled clearnet baseline (IP + chain/price/log latency) → same flows through Nym → your IP through Nym → bypass test last. Verdict first, pending items named, evidence below. First run downloads the shielded runtime (~18 MB); tunnel wait is shown honestly.</p>
       <div class="primary-row">
         <button id="primary-send" class="btn">Send shielded request</button>
-        <span class="meta">Chain status + BNB price only · typically 5–10s once connected</span>
+        <span class="meta">Chain status + BNB price only · observed 5–20s once connected</span>
       </div>
       <p class="section-label">More tasks</p>
       <div class="mode-toggle" role="group" aria-label="Routing mode">
@@ -187,7 +187,7 @@
     <div class="card">
       <h2>Threat model</h2>
       <div class="boundary" aria-label="Privacy boundaries summary">
-        <div><span>Source IP masking</span><strong class="yes">Protected</strong></div>
+        <div><span>Source IP masking</span><strong class="yes">Protected from destinations</strong></div>
         <div><span>Cross-provider linkability</span><strong class="yes">Reduced</strong></div>
         <div><span>On-chain transaction privacy</span><strong class="no">Not protected</strong></div>
         <div><span>Request content confidentiality</span><strong class="no">Not provided</strong></div>
@@ -208,7 +208,10 @@
       <ul>
         <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
         <li><strong>Leak Guard:</strong> detects and logs direct fetch/WebSocket attempts outside the gateway. Detection is not prevention.</li>
-        <li><strong>CSP:</strong> the browser blocks direct https connections to
+        <li><strong>CSP:</strong> declared destinations remain directly reachable
+      clearnet (they are allowlisted for the labelled baseline); CSP blocks
+      only undeclared destinations. A direct fetch to a declared provider
+      host is detected by Leak Guard, not blocked. The browser blocks direct https connections to
       unapproved destinations. Entry gateways are decentralized community
       nodes on arbitrary hostnames, so <code>wss:</code> is allowed as a scheme
       (TLS forced, plain <code>ws:</code> never used) — CSP cannot stop a direct
@@ -219,6 +222,10 @@
         <li>Static assets for this page (clearnet, no application data).</li>
         <li>Nym tunnel bootstrap: topology discovery (validator/frontdoor hosts) + wss gateway connection to a decentralized entry gateway.</li>
       </ul>
+      <p class="muted">Judge demo runs the labelled clearnet baseline first, then the
+      same queries shielded — a provider could correlate the identical
+      clearnet and shielded queries by timing/content. That correlation is
+      a demo-method limit, disclosed here; shielded-only runs avoid it.</p>
       <p class="muted">Testnet only. No wallet connection, no signing, no real funds.
       Sample wallet is a public read-only address.</p>
     </div>

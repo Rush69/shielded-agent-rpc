@@ -1,7 +1,8 @@
 // Flow Registry — single source of truth for every outbound flow.
 // A flow not listed here cannot leave the app through shieldedRequest().
 
-export const SAMPLE_WALLET = '0x0000000000000000000000000000000000000000';
+// Active public testnet contract (WBNB) as read-only sample: real balance/activity, no wallet.
+export const SAMPLE_WALLET = '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd';
 
 // F5 query target: WBNB on BSC testnet (chain 97). Verified live
 // 2026-12-16: eth_call symbol() -> "WBNB", contract code present,

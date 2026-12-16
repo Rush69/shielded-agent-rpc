@@ -519,7 +519,7 @@ test('judge checklist keeps failed/missing items pending, never PASS', () => {
   });
   assert.equal(check.verdict, 'PARTIAL');
   assert.match(check.headline, /Pending:/);
-  assert.match(check.headline, /Bypass denied/);
+  assert.match(check.headline, /Direct fetch to unapproved host denied/);
   assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pending');
   assert.equal(check.latencyRows[2].shielded, '—');
 });

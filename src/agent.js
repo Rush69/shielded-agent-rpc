@@ -40,10 +40,14 @@ export async function runFlow(flowId, opts) {
         return { blockNumber: null, balanceWei: null, entries: [block.entry] };
       }
       const balance = await shieldedRequest('F1', { ...opts, init: rpc('eth_getBalance', [SAMPLE_WALLET, 'latest']) });
+      if (opts.signal?.aborted) return { blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null, balanceWei: null, wbnbSupplyWei: null, entries: [block.entry, balance.entry] };
+      // Substantive eth_call: WBNB totalSupply() on BSC testnet.
+      const supply = await shieldedRequest('F1', { ...opts, init: rpc('eth_call', [{ to: LOG_CONTRACT, data: '0x18160ddd' }, 'latest']) });
       return {
         blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null,
         balanceWei: balance.data?.result ? BigInt(balance.data.result).toString() : null,
-        entries: [block.entry, balance.entry],
+        wbnbSupplyWei: supply.data?.result ? BigInt(supply.data.result).toString() : null,
+        entries: [block.entry, balance.entry, supply.entry],
       };
     }
     case 'F2': {
@@ -100,7 +104,8 @@ export function summarize(taskId, results, mode) {
   const route = mode === 'shielded' ? 'through the Nym mixnet' : 'over clearnet (Leak Audit baseline)';
   const parts = [];
   if (results.blockNumber != null) parts.push(`BSC testnet is at block ${results.blockNumber.toLocaleString()}.`);
-  if (results.balanceWei != null) parts.push(`Sample wallet balance: ${(Number(BigInt(results.balanceWei)) / 1e18).toFixed(6)} tBNB.`);
+  if (results.wbnbSupplyWei != null) parts.push(`WBNB testnet totalSupply (eth_call): ${(Number(BigInt(results.wbnbSupplyWei)) / 1e18).toFixed(4)} WBNB.`);
+  if (results.balanceWei != null) parts.push(`Sample contract balance: ${(Number(BigInt(results.balanceWei)) / 1e18).toFixed(6)} tBNB.`);
   if (results.bnbUsd != null) parts.push(`BNB is $${results.bnbUsd}.`);
   if (results.logQuery) parts.push(`F5 event log query ${mode === 'shielded' ? 'executed via Nym mixnet (VERIFIED \u2014 NYM SUCCESS)' : 'over clearnet baseline (not mixnet-verified)'}: ${results.logQuery.matchCount} matching WBNB log(s) found scanning the latest 100 blocks (${results.logQuery.fromBlock.toLocaleString()}\u2013${results.logQuery.toBlock.toLocaleString()}) \u2014 a block-range scan, not the latest 100 matching entries${results.logQuery.latestLogBlock != null ? `; latest matching log at block ${results.logQuery.latestLogBlock.toLocaleString()}` : ''}. On-chain log lookup, not an explorer.`);
   if (results.ip) parts.push(`Destinations see source IP ${results.ip}.`);

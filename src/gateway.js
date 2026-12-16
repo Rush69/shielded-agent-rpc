@@ -494,8 +494,12 @@ export async function bypassTest(signal = null) {
   // 'failed-unproven', never as blocked.
   const started = Date.now();
   let violation = null;
+  const probeUrl = 'https://example.com/';
   const onViolation = (e) => {
-    if (e.violatedDirective?.startsWith('connect-src')) violation = e;
+    // Match blockedURI to this probe so a concurrent unrelated
+    // violation cannot produce a false PASS.
+    if (e.violatedDirective?.startsWith('connect-src')
+      && (e.blockedURI === probeUrl || e.blockedURI === 'https://example.com')) violation = e;
   };
   window.addEventListener('securitypolicyviolation', onViolation);
   let outcome;
@@ -504,7 +508,7 @@ export async function bypassTest(signal = null) {
     const fetchSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
       : AbortSignal.timeout(8000);
-    await fetch('https://example.com/', { signal: fetchSignal });
+    await fetch(probeUrl, { signal: fetchSignal });
     outcome = 'not-blocked';
   } catch {
     if (signal?.aborted) {
