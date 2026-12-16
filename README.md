@@ -324,3 +324,6 @@ no private keys. Sample addresses/contracts are public read-only.
 - Judge demo network toggle moved above the Judge demo button, larger tap
   targets, mainnet highlighted; Judge button label names the selected
   network so a judge sees testnet vs mainnet read-only before running.
+
+## Status v0.4.2 (16 Dec 2026) — mobile overflow fix
+- Threat Model text clipped at left edge on phone (video 23:45): page wider than viewport. CSS now clips horizontal overflow, wraps long tokens anywhere in cards/lists/boundary rows, lets flex/grid children shrink (min-width:0), wraps buttons, fixed-layout latency table.

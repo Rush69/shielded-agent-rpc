@@ -299,3 +299,27 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   position: relative; z-index: 2; font-weight: 700;
 }
 #wait-cancel:active { border-color: var(--danger); color: var(--danger); }
+
+/* v0.4.2 mobile overflow fix (Rico video 23:45): Threat Model text was
+   clipped at the left edge — page wider than viewport. Nothing may force
+   horizontal scroll: long tokens wrap, flex/grid children can shrink. */
+html, body { max-width: 100%; overflow-x: clip; }
+main, .topbar, .card, .tab { min-width: 0; max-width: 100%; }
+.card, .card p, .card li, .card h2, .card h3,
+.boundary div, .boundary span, .boundary strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.boundary div { flex-wrap: wrap; }
+.boundary strong { flex: 0 1 auto; min-width: 0; text-align: right; }
+.boundary span { min-width: 0; }
+.btn, .mode, .count, .tabbar button, .flow-head h3, .compare-col {
+  min-width: 0; max-width: 100%;
+}
+.btn { white-space: normal; overflow-wrap: anywhere; }
+.mode { overflow-wrap: anywhere; }
+code { overflow-wrap: anywhere; word-break: break-word; }
+.latency-table { table-layout: fixed; }
+.latency-table th, .latency-table td { overflow-wrap: anywhere; }
+.trace, .recorded-box, .pending-box, .failure-banner { max-width: 100%; }
+img, svg, video { max-width: 100%; }
