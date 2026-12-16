@@ -534,3 +534,38 @@ test('recorded checklist uses same template and cannot claim live PASS', () => {
   assert.equal(entriesLatencyMs([{ latencyMs: 100 }, { latencyMs: 250 }]), 350);
   assert.equal(entriesLatencyMs([]), null);
 });
+
+test('cancel during tunnel setup stops waiting immediately, sends nothing', async () => {
+  // Regression phone 2026-12-16 21:23: Cancel during Judge demo
+  // Step 2 looked dead — ensureTunnel ignored the abort signal
+  // and the caller waited out the setup. Setup hangs 600ms here;
+  // cancelling at ~30ms must return cancelled fast, and the
+  // background single-flight setup may still finish ready.
+  let mixCalls = 0;
+  const setup = async () => {
+    await new Promise((r) => setTimeout(r, 600));
+    return {
+      mixFetch: async () => {
+        mixCalls += 1;
+        return { ok: true, status: 200, text: async () => JSON.stringify({ result: '0x1' }) };
+      },
+      disconnectMixTunnel: async () => {},
+    };
+  };
+  armFreshGateway(); // force a rebuild so setup actually runs
+  const ctl = new AbortController();
+  const started = Date.now();
+  const pending = shieldedRequest('F1', { tunnelSetup: setup, signal: ctl.signal });
+  setTimeout(() => ctl.abort(), 30);
+  const { entry, data } = await pending;
+  const waited = Date.now() - started;
+  assert.equal(entry.status, 'cancelled');
+  assert.equal(data, null);
+  assert.ok(waited < 400, `cancel returned in ${waited}ms, not after setup`);
+  assert.equal(mixCalls, 0); // nothing was sent
+  // Background setup finishes; tunnel becomes ready for next run.
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(getTunnelState(), 'ready');
+  const next = await shieldedRequest('F1', { tunnelSetup: setup });
+  assert.equal(next.entry.status, 'ok');
+});

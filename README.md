@@ -285,3 +285,15 @@ keys. Sample wallet is a public read-only address.
   as pending in the checklist. Recorded evidence renders the same
   verdict template from captured data only (IP diff + F1/F2;
   F5/bypass/clearnet latency pending there too, labelled not live).
+
+## Status v0.3.3 (16 Dec 2026)
+
+- Cancel fix: phone Judge demo Cancel looked dead during tunnel
+  setup (Step 2) because ensureTunnel ignored the abort signal
+  and the caller waited out the 60s setup race. The wait now
+  races the abort signal and returns immediately (setup may
+  finish in the background single-flight; the cancelled run
+  sends nothing, no clearnet fallback), F1/F5 stop between
+  their two requests on cancel, bypass test honours cancel,
+  and the button gives immediate 'Cancelling…' feedback with a
+  larger tap target.

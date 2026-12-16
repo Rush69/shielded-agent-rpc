@@ -289,3 +289,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .latency-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
 .latency-table caption { text-align: left; color: var(--muted); padding-bottom: 6px; }
 .latency-table th, .latency-table td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+
+/* Cancel must be an easy, unambiguous tap target (phone 21:23). */
+.btn { touch-action: manipulation; }
+#wait-cancel {
+  min-height: 48px; min-width: 132px; padding: 12px 20px;
+  position: relative; z-index: 2; font-weight: 700;
+}
+#wait-cancel:active { border-color: var(--danger); color: var(--danger); }

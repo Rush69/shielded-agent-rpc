@@ -164,7 +164,23 @@ export function withAttemptCap(promise, capMs, signal) {
   return Promise.race(racers).finally(() => clearTimeout(timer));
 }
 
-export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null, loadModule = null, disconnectTimeoutMs = 5000 } = {}) {
+// Cancel must stop the WAITING immediately (phone 2026-12-16
+// 21:23: Cancel looked dead during Judge demo Step 2). The SDK
+// setup itself cannot be aborted, so the caller's wait races the
+// abort signal and detaches; the single-flight setup may finish
+// in the background and become ready (or fail honestly), but the
+// cancelled run returns now and sends nothing.
+function waitOrAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.resolve(false);
+  return Promise.race([
+    promise,
+    new Promise((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true })),
+  ]);
+}
+
+export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null, loadModule = null, disconnectTimeoutMs = 5000, signal = null } = {}) {
+  if (signal?.aborted) return false;
   // Stale failure asking for recovery after a newer tunnel already
   // recovered: nothing to rebuild.
   if (rebuild && tunnelState === 'ready' && isStaleGeneration(forGeneration, tunnelGeneration)) return true;
@@ -172,7 +188,7 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
   // Single-flight: every concurrent connect/recovery caller awaits
   // the same operation. Five simultaneous failures trigger ONE
   // rebuild, never five.
-  if (tunnelPromise) return tunnelPromise;
+  if (tunnelPromise) return waitOrAbort(tunnelPromise, signal);
   const recovering = rebuild || tunnelState === 'degraded' || tunnelState === 'failed';
   tunnelGeneration += 1;
   const generation = tunnelGeneration;
@@ -259,7 +275,7 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
       tunnelPromise = null;
     }
   })();
-  return tunnelPromise;
+  return waitOrAbort(tunnelPromise, signal);
 }
 
 /**
@@ -308,6 +324,11 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   let retried = false;
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
+    if (signal?.aborted) {
+      lastEntry = { kind: 'flow', flowId, route: mode, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending`, evidence };
+      emit(lastEntry);
+      return { entry: lastEntry, data: null };
+    }
     if (i > 0 && mode === 'shielded') {
       // Bounded jittered pause between shielded attempts. The
       // labelled clearnet baseline stays immediate; it is a
@@ -341,8 +362,9 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
         onStage?.('Routing through Nym mixnet');
         const ok = await ensureTunnel(onStage, {
           rebuild: plan[i].rebuild === true,
-          forGeneration: plan[i].forGeneration ?? null, setup: tunnelSetup,
+          forGeneration: plan[i].forGeneration ?? null, setup: tunnelSetup, signal,
         });
+        if (signal?.aborted) throw new Error('aborted');
         if (!ok) throw new Error('Nym tunnel unavailable — shielded request not sent, no clearnet fallback');
         attemptGeneration = tunnelGeneration;
       }
@@ -464,7 +486,7 @@ export function installLeakGuard() {
   };
 }
 
-export async function bypassTest() {
+export async function bypassTest(signal = null) {
   // Deliberate direct clearnet fetch to an unapproved destination.
   // PASS ('blocked') only with browser evidence: a securitypolicyviolation
   // event for connect-src. A bare fetch rejection proves nothing (DNS,
@@ -478,12 +500,20 @@ export async function bypassTest() {
   window.addEventListener('securitypolicyviolation', onViolation);
   let outcome;
   try {
-    await fetch('https://example.com/', { signal: AbortSignal.timeout(8000) });
+    if (signal?.aborted) throw new Error('aborted');
+    const fetchSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+      : AbortSignal.timeout(8000);
+    await fetch('https://example.com/', { signal: fetchSignal });
     outcome = 'not-blocked';
   } catch {
-    // Give the violation event a tick to arrive before classifying.
-    await new Promise((r) => setTimeout(r, 300));
-    outcome = violation ? 'blocked' : 'failed-unproven';
+    if (signal?.aborted) {
+      outcome = 'cancelled';
+    } else {
+      // Give the violation event a tick to arrive before classifying.
+      await new Promise((r) => setTimeout(r, 300));
+      outcome = violation ? 'blocked' : 'failed-unproven';
+    }
   } finally {
     window.removeEventListener('securitypolicyviolation', onViolation);
   }
@@ -493,7 +523,9 @@ export async function bypassTest() {
     at: new Date().toISOString(),
     detail: outcome === 'blocked'
       ? `Direct fetch to unapproved destination blocked by CSP (securitypolicyviolation: ${violation.violatedDirective}, blockedURI ${violation.blockedURI}). Detected by Leak Guard, blocked by CSP.`
-      : outcome === 'not-blocked'
+      : outcome === 'cancelled'
+        ? 'Bypass test cancelled by user before a verdict; not counted as blocked.'
+        : outcome === 'not-blocked'
         ? 'Direct fetch succeeded. Leak Guard detected it; CSP did not block it in this deployment.'
         : 'Direct fetch failed but no CSP violation event was observed, so a CSP block is not proven (could be DNS/CORS/connectivity).',
   };

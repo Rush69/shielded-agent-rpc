@@ -36,6 +36,9 @@ export async function runFlow(flowId, opts) {
   switch (flowId) {
     case 'F1': {
       const block = await shieldedRequest('F1', { ...opts, init: rpc('eth_blockNumber') });
+      if (opts.signal?.aborted) {
+        return { blockNumber: null, balanceWei: null, entries: [block.entry] };
+      }
       const balance = await shieldedRequest('F1', { ...opts, init: rpc('eth_getBalance', [SAMPLE_WALLET, 'latest']) });
       return {
         blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null,
@@ -66,7 +69,7 @@ export async function runFlow(flowId, opts) {
       // when the log query itself returns through the mixnet.
       const head = await shieldedRequest('F5', { ...opts, evidence: 'anchor', init: rpc('eth_blockNumber') });
       const latest = typeof head.data?.result === 'string' ? parseInt(head.data.result, 16) : null;
-      if (latest == null) return { logQuery: null, entries: [head.entry] };
+      if (latest == null || opts.signal?.aborted) return { logQuery: null, entries: [head.entry] };
       const fromBlock = Math.max(0, latest - LOG_RANGE_BLOCKS + 1); // inclusive range = exactly latest 100 blocks
       const r = await shieldedRequest('F5', {
         ...opts, evidence: 'log-query',

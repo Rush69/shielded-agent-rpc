@@ -179,6 +179,9 @@ onLog((entry, log) => {
 // Gemini checkpoints: reassurance at 12s, decision at 25s (keep
 // waiting vs recorded proof while the live run continues).
 function startWait(title, flowIds) {
+  const cancelBtn = $('wait-cancel');
+  cancelBtn.disabled = false;
+  cancelBtn.textContent = 'Cancel';
   $('wait-state').classList.remove('hidden');
   $('wait-title').textContent = title;
   $('wait-reassure').classList.add('hidden');
@@ -258,12 +261,24 @@ function setBusy(busy) {
 }
 function endWait() {
   clearInterval(waitTimer);
+  const cancelBtn = $('wait-cancel');
+  cancelBtn.disabled = false;
+  cancelBtn.textContent = 'Cancel';
   $('wait-state').classList.add('hidden');
   $('wait-reassure').classList.add('hidden');
   $('wait-decision').classList.add('hidden');
   abort = null;
 }
-$('wait-cancel').addEventListener('click', () => abort?.abort());
+$('wait-cancel').addEventListener('click', () => {
+  if (!abort || abort.signal.aborted) return;
+  // Immediate visible feedback: the tap registered and the wait
+  // stops now, even if tunnel setup continues in the background.
+  const cancelBtn = $('wait-cancel');
+  cancelBtn.disabled = true;
+  cancelBtn.textContent = 'Cancelling…';
+  $('wait-stage').textContent = 'Cancelling — stopping the wait now. Nothing will be sent directly as a fallback.';
+  abort.abort();
+});
 
 async function runTask(task) {
   setBusy(true);
@@ -387,7 +402,7 @@ $('judge-demo').addEventListener('click', async () => {
     let bypass = { status: 'not-run' };
     if (!signal.aborted) {
       stage('Final step · Bypass test — deliberate direct fetch must be blocked by CSP…');
-      bypass = await bypassTest();
+      bypass = await bypassTest(signal);
       const li = $('wait-BYPASS');
       if (li) {
         li.classList.add('done');
@@ -549,7 +564,7 @@ $('report-run').addEventListener('click', async () => {
       const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage });
       flowDone(flowId, r.entries);
     }
-    if (!signal.aborted) await bypassTest();
+    if (!signal.aborted) await bypassTest(signal);
   } finally {
     endWait();
     setBusy(false);
