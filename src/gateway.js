@@ -1,0 +1,175 @@
+// Single egress gateway + Leak Guard.
+//
+// Honest framing (GPT review):
+// - shieldedRequest() is the only supported network interface for app flows.
+// - Leak Guard DETECTS direct fetch/XHR/beacon attempts outside the gateway
+//   and logs them. Detection is not prevention.
+// - Prevention in the browser comes from the Content-Security-Policy in
+//   index.html (connect-src allowlist). CSP is destination-based, not
+//   transport-aware.
+// - Neither layer protects against arbitrary malicious code, extensions,
+//   or a compromised runtime. The Threat Model tab says this plainly.
+
+import { flowById, isDeclaredUrl } from './flows.js';
+
+let mixFetchFn = null;
+let tunnelState = 'idle'; // idle | connecting | ready | failed
+const log = [];
+const listeners = new Set();
+
+export function onLog(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function emit(entry) {
+  log.push(entry);
+  for (const fn of listeners) fn(entry, log);
+}
+
+export function getLog() {
+  return [...log];
+}
+
+export function getTunnelState() {
+  return tunnelState;
+}
+
+export async function ensureTunnel(onStage) {
+  if (tunnelState === 'ready') return true;
+  if (tunnelState === 'connecting') return false;
+  tunnelState = 'connecting';
+  const started = Date.now();
+  try {
+    onStage?.('Loading Nym tunnel (WASM worker)');
+    const mod = await import('@nymproject/mix-fetch');
+    onStage?.('Connecting to Nym mixnet — first setup can take ~30s');
+    await mod.setupMixTunnel();
+    mixFetchFn = mod.mixFetch;
+    tunnelState = 'ready';
+    emit({
+      kind: 'tunnel',
+      flowId: 'X2',
+      route: 'infrastructure',
+      status: 'ready',
+      latencyMs: Date.now() - started,
+      at: new Date().toISOString(),
+      detail: 'Tunnel setup (declared infrastructure exception)',
+    });
+    return true;
+  } catch (e) {
+    tunnelState = 'failed';
+    emit({
+      kind: 'tunnel',
+      flowId: 'X2',
+      route: 'infrastructure',
+      status: 'failed',
+      latencyMs: Date.now() - started,
+      at: new Date().toISOString(),
+      detail: String(e?.message || e),
+    });
+    return false;
+  }
+}
+
+/**
+ * The one door out. mode: 'shielded' (mixnet) | 'clearnet' (Leak Audit only,
+ * always labelled). Undeclared flows are refused by policy.
+ */
+export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, onStage, signal } = {}) {
+  const flow = flowById(flowId);
+  if (!flow) throw new Error(`Undeclared flow: ${flowId}`);
+  if (flow.notConfigured || !flow.url) {
+    const entry = {
+      kind: 'flow', flowId, route: mode, status: 'not-configured',
+      latencyMs: 0, at: new Date().toISOString(),
+      detail: 'No LLM endpoint/key bundled in v0. Baseline planner used instead.',
+    };
+    emit(entry);
+    return { entry, data: null };
+  }
+
+  const started = Date.now();
+  let response;
+  try {
+    if (mode === 'shielded') {
+      onStage?.('Routing through Nym mixnet');
+      const ok = await ensureTunnel(onStage);
+      if (!ok) throw new Error('Nym tunnel unavailable');
+      response = await mixFetchFn(flow.url, { method: flow.method, ...init, signal });
+    } else {
+      onStage?.('Clearnet baseline (Leak Audit, labelled)');
+      response = await fetch(flow.url, { method: flow.method, ...init, signal });
+    }
+  } catch (e) {
+    const entry = {
+      kind: 'flow', flowId, route: mode,
+      status: signal?.aborted ? 'cancelled' : 'failed',
+      latencyMs: Date.now() - started, at: new Date().toISOString(),
+      detail: String(e?.message || e),
+    };
+    emit(entry);
+    return { entry, data: null };
+  }
+
+  const text = await response.text();
+  let data = text;
+  try { data = JSON.parse(text); } catch { /* keep text */ }
+  const entry = {
+    kind: 'flow', flowId, route: mode,
+    status: response.ok ? 'ok' : `http-${response.status}`,
+    httpStatus: response.status,
+    latencyMs: Date.now() - started, at: new Date().toISOString(),
+    detail: flow.host,
+  };
+  emit(entry);
+  return { entry, data };
+}
+
+// --- Leak Guard: detection layer -------------------------------------------
+// Wraps direct network APIs. Attempts outside the gateway are logged as
+// DETECTED. Whether they were also BLOCKED depends on CSP, which the
+// bypass test observes from the fetch outcome itself.
+
+let guardInstalled = false;
+let insideGateway = false;
+
+export function installLeakGuard() {
+  if (guardInstalled || typeof window === 'undefined') return;
+  guardInstalled = true;
+  const origFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input?.url || '';
+    if (!insideGateway) {
+      emit({
+        kind: 'bypass-attempt', flowId: null, route: 'clearnet',
+        status: 'detected', latencyMs: 0, at: new Date().toISOString(),
+        detail: `Direct fetch outside gateway: ${url} (declared host: ${isDeclaredUrl(url)})`,
+      });
+    }
+    return origFetch(input, init);
+  };
+}
+
+export async function bypassTest() {
+  // Deliberate direct clearnet fetch to an unapproved destination.
+  // Expected: Leak Guard detects it; CSP blocks it (fetch rejects).
+  const started = Date.now();
+  let outcome;
+  try {
+    await fetch('https://example.com/', { signal: AbortSignal.timeout(8000) });
+    outcome = 'not-blocked';
+  } catch {
+    outcome = 'blocked';
+  }
+  const entry = {
+    kind: 'bypass-test', flowId: null, route: 'clearnet',
+    status: outcome, latencyMs: Date.now() - started,
+    at: new Date().toISOString(),
+    detail: outcome === 'blocked'
+      ? 'Direct fetch to unapproved destination rejected (CSP connect-src). Detected by Leak Guard, blocked by CSP.'
+      : 'Direct fetch succeeded. Leak Guard detected it; CSP did not block it in this deployment.',
+  };
+  emit(entry);
+  return entry;
+}

@@ -1,1 +1,71 @@
-# shielded-agent-rpc
+# Shielded Agent RPC
+
+BNB Chain Privacy Hackathon — Nym track. Deadline 16 Jan 2027 06:59 WIB.
+
+**Positioning:** Shielded Agent RPC routes BNB Chain agent traffic through
+Nym and makes the privacy tradeoff inspectable with a clearnet comparison
+and routing report.
+
+An AI agent that can act on BNB Chain without broadcasting who is asking.
+
+## What it is
+
+A mobile-first agent console where every declared outbound flow leaves
+through one egress gateway (`src/gateway.js`). In shielded mode the gateway
+routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
+
+- **Console** — 3 example agent tasks, clearnet/shielded toggle, legible
+  wait state (stage + elapsed + cancel, no fake progress), live flow log.
+- **Leak Audit** — same IP-echo request clearnet vs shielded, side by side.
+- **Routing Report** — coverage, per-flow latency medians, bypass check,
+  declared exceptions, one-click JSON export.
+- **Threat Model** — what is protected, what is not, enforcement limits.
+
+## Flows
+
+| ID | Flow | Route |
+|----|------|-------|
+| F1 | BSC testnet RPC (chain 97) | mixnet |
+| F2 | BNB price (CoinGecko) | mixnet |
+| F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
+| F4 | IP echo | mixnet (+ labelled clearnet baseline in Leak Audit) |
+| F5 | BscScan testnet lookup | mixnet |
+| X1 | Static assets | clearnet exception, declared |
+| X2 | Nym tunnel bootstrap | infrastructure exception, declared |
+
+A flow counts as covered only after a successful mixnet request. F3 is
+excluded from the configured denominator openly.
+
+## Enforcement, honestly
+
+- **Gateway:** all app flows go through `shieldedRequest()`; undeclared
+  flows are refused by policy.
+- **Leak Guard:** detects and logs direct requests outside the gateway.
+  Detection is not prevention.
+- **CSP:** `connect-src` allowlist in `index.html` — the browser blocks
+  connections to unapproved destinations. Destination-based, not
+  transport-aware. The bypass test proves the block live.
+- No protection claimed against arbitrary malicious code, extensions,
+  compromised runtimes, or OS traffic. Entry gateway sees the connecting
+  IP; destinations see the exit IP and request content unless separately
+  encrypted. On-chain activity remains public.
+
+## Run
+
+```bash
+npm install
+npm run dev      # http://127.0.0.1:5173
+npm test         # unit tests: registry, gateway policy, report
+npm run build    # static dist/ (WASM tunnel inlined, ~18 MB chunk)
+```
+
+Testnet only. No wallet connection, no signing, no real funds, no private
+keys. Sample wallet is a public read-only address.
+
+## Status v0 (16 Dec 2026)
+
+- Kill-switch PASS in Node: mixFetch, BSC testnet RPC via mixnet, IP echo differs.
+- Unit tests 5/5. Production build succeeds. Preview serves HTTP 200.
+- **Needs browser verification:** tunnel setup in a real browser, CSP
+  allowlist completeness for Nym bootstrap/gateway hosts, bypass test
+  actually blocked by CSP, mobile layout on Rico's phone.

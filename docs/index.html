@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Shielded Agent RPC — BNB Chain agent traffic via Nym</title>
+<meta name="description" content="An AI agent that can act on BNB Chain without broadcasting who is asking. All declared outbound flows route through the Nym mixnet, with an inspectable Routing Report." />
+<!--
+  Content-Security-Policy: browser enforcement layer.
+  connect-src is an allowlist: this origin, the declared flow destinations
+  (reachable directly only for the labelled Leak Audit baseline), and Nym
+  infrastructure (topology + gateway websockets). A direct fetch to any
+  other destination is blocked by the browser — that is what the bypass
+  test proves. CSP is destination-based, not transport-aware; the Threat
+  Model tab states the limits plainly.
+-->
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self';
+  script-src 'self' 'wasm-unsafe-eval';
+  worker-src 'self' blob:;
+  style-src 'self' 'unsafe-inline';
+  img-src 'self' data:;
+  connect-src 'self'
+    https://data-seed-prebsc-1-s1.bnbchain.org:8545
+    https://api.coingecko.com
+    https://api.ipify.org
+    https://api-testnet.bscscan.com
+    https://validator.nymtech.net
+    https://*.nymtech.net
+    wss://*.nymtech.net
+    https://*.nym.com
+    wss://*.nym.com;
+  base-uri 'self';
+  form-action 'none'
+" />
+  <script type="module" crossorigin src="./assets/index-BXSNTylD.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BSbhxM6m.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Shielded Agent RPC</h1>
+    <p class="tagline">BNB Chain agent traffic via Nym — privacy you can inspect.</p>
+  </div>
+  <span id="tunnel-pill" class="pill pill-idle">Tunnel: idle</span>
+</header>
+
+<main>
+  <!-- Console -->
+  <section id="tab-console" class="tab active">
+    <div class="card">
+      <h2>Agent console</h2>
+      <p class="muted">Every declared outbound flow leaves through one gateway.
+      In shielded mode that gateway routes via the Nym mixnet. Requests take
+      5–10s — that latency is the privacy tradeoff, shown honestly below.</p>
+      <div class="mode-toggle" role="group" aria-label="Routing mode">
+        <button id="mode-shielded" class="mode active">🛡 Shielded (Nym)</button>
+        <button id="mode-clearnet" class="mode">Clearnet baseline</button>
+      </div>
+      <div id="task-buttons" class="task-buttons"></div>
+      <div id="wait-state" class="wait hidden" aria-live="polite">
+        <div class="wait-head">
+          <strong id="wait-title">Shielded request in progress</strong>
+          <span id="wait-elapsed">0.0s</span>
+        </div>
+        <p id="wait-stage" class="muted">Starting…</p>
+        <ul id="wait-flows" class="flow-checklist"></ul>
+        <button id="wait-cancel" class="btn btn-ghost">Cancel</button>
+      </div>
+      <div id="task-result" class="result hidden"></div>
+    </div>
+    <div class="card">
+      <h3>Flow log</h3>
+      <ul id="flow-log" class="log"><li class="muted">No flows yet. Run a task.</li></ul>
+    </div>
+  </section>
+
+  <!-- Leak Audit -->
+  <section id="tab-leak" class="tab">
+    <div class="card">
+      <h2>Leak Audit</h2>
+      <p class="muted">Same request, two paths. Clearnet is opt-in and labelled —
+      it exists so you can see exactly what providers learn without Nym.</p>
+      <button id="leak-run" class="btn btn-primary">Run comparison (IP echo)</button>
+      <div class="compare">
+        <div class="compare-col leak">
+          <h3>Clearnet</h3>
+          <p class="big" id="leak-clearnet-ip">—</p>
+          <p class="muted" id="leak-clearnet-meta">Providers see your real IP, timing, and query pattern.</p>
+        </div>
+        <div class="compare-col shielded">
+          <h3>Shielded via Nym</h3>
+          <p class="big" id="leak-shielded-ip">—</p>
+          <p class="muted" id="leak-shielded-meta">Providers see a Nym exit IP. Query content is still visible to the destination unless separately encrypted.</p>
+        </div>
+      </div>
+      <p id="leak-verdict" class="verdict"></p>
+    </div>
+  </section>
+
+  <!-- Routing Report -->
+  <section id="tab-report" class="tab">
+    <div class="card">
+      <h2>Routing Report</h2>
+      <p class="coverage"><span id="coverage-score">0/4</span> configured flows shielded</p>
+      <p class="muted">A flow counts only after a successful mixnet request.
+      F3 (LLM) is declared but not configured in v0 — excluded openly, not hidden.</p>
+      <div class="row">
+        <button id="report-run" class="btn btn-primary">Run full report</button>
+        <button id="report-export" class="btn">Export JSON</button>
+        <button id="bypass-run" class="btn">Run bypass test</button>
+      </div>
+      <div id="report-body"></div>
+    </div>
+  </section>
+
+  <!-- Threat Model -->
+  <section id="tab-threat" class="tab">
+    <div class="card">
+      <h2>Threat model</h2>
+      <h3>What this protects</h3>
+      <ul>
+        <li>Network metadata: your IP, timing, and query pattern as seen by RPC / price / explorer providers.</li>
+        <li>Linkability between your agent's requests across providers.</li>
+      </ul>
+      <h3>What this does not protect</h3>
+      <ul>
+        <li>On-chain privacy. Addresses and transactions on BNB Chain remain public.</li>
+        <li>Request content. Destinations see what you ask unless it is separately encrypted.</li>
+        <li>Arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic.</li>
+        <li>Your ISP can still see that you use Nym. The entry gateway sees your connecting IP.</li>
+      </ul>
+      <h3>Enforcement, honestly</h3>
+      <ul>
+        <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
+        <li><strong>Leak Guard:</strong> detects and logs direct requests outside the gateway. Detection is not prevention.</li>
+        <li><strong>CSP:</strong> the browser blocks connections to unapproved destinations. Destination-based, not transport-aware.</li>
+      </ul>
+      <h3>Declared exceptions</h3>
+      <ul>
+        <li>Static assets for this page (clearnet, no application data).</li>
+        <li>Nym tunnel bootstrap: topology discovery + gateway connection.</li>
+      </ul>
+      <p class="muted">Testnet only. No wallet connection, no signing, no real funds.
+      Sample wallet is a public read-only address.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar" aria-label="Main">
+  <button data-tab="console" class="active">Console</button>
+  <button data-tab="leak">Leak Audit</button>
+  <button data-tab="report">Report</button>
+  <button data-tab="threat">Threat Model</button>
+</nav>
+
+</body>
+</html>
