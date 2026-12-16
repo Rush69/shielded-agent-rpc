@@ -36,16 +36,12 @@ export const NETWORKS = {
     ],
   },
 };
+// Gemini UI: fresh load always defaults to testnet (no persistence).
 let currentNetwork = 'testnet';
-try {
-  const saved = globalThis.localStorage?.getItem('shielded-network');
-  if (saved && NETWORKS[saved]) currentNetwork = saved;
-} catch { /* private mode */ }
 export function getNetwork() { return NETWORKS[currentNetwork]; }
 export function setNetwork(id) {
   if (!NETWORKS[id]) throw new Error(`Unknown network ${id}`);
   currentNetwork = id;
-  try { globalThis.localStorage?.setItem('shielded-network', id); } catch { /* ignore */ }
   return NETWORKS[id];
 }
 // Active public WBNB contract as read-only sample: real balance/activity, no wallet.

@@ -328,3 +328,16 @@ img, svg, video { max-width: 100%; }
    touch-action manipulation kills double-tap zoom delay/zoom. */
 html, body { touch-action: manipulation; }
 button, a, summary, input, select, textarea { touch-action: manipulation; }
+
+/* v0.4.4 Gemini UI pure: segmented toggle in Judge card, sticky
+   network badge, neutral labels, manual controls collapsed. */
+.topbar { position: sticky; top: 0; z-index: 9; background: rgba(11,15,20,.97); backdrop-filter: blur(8px); }
+.pill-network { color: var(--bnb); border-color: var(--bnb); font-weight: 700; }
+.judge-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); padding: 14px; margin-top: 14px; }
+.segmented { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 4px; gap: 4px; }
+.segmented .mode { border-radius: 999px; border-color: transparent; background: transparent; }
+.segmented .mode.active { background: var(--bnb); color: #1A1400; border-color: var(--bnb); }
+#net-mainnet:not(.active) { border-color: transparent; color: var(--muted); }
+.mode:disabled { opacity: .45; cursor: default; }
+.verdict-stamp { display: inline-block; font-size: 12px; font-weight: 700; color: var(--bnb); border: 1px solid var(--bnb); border-radius: 999px; padding: 3px 10px; margin: 0 0 8px; }
+.manual-controls summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }

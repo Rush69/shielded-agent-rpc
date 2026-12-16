@@ -66,9 +66,10 @@ function renderNetwork() {
   $('net-mainnet').classList.toggle('active', n.id === 'mainnet');
   $('net-testnet').setAttribute('aria-pressed', String(n.id === 'testnet'));
   $('net-mainnet').setAttribute('aria-pressed', String(n.id === 'mainnet'));
+  $('network-badge').textContent = n.id === 'mainnet' ? 'BSC mainnet read-only · 56' : 'BSC testnet · 97';
   $('network-note').textContent = n.id === 'mainnet'
     ? 'BSC mainnet read-only: block/balance/eth_call/eth_getLogs only. No wallet, no signing, no funds. F5 range 5 blocks (rate limits).'
-    : 'BSC testnet (chain 97). One tap above switches the Judge demo to mainnet read-only evidence.';
+    : 'Default: BSC testnet (97). Mainnet is read-only evidence.';
   const judgeBtn = $('judge-demo');
   if (judgeBtn && !judgeBtn.disabled) {
     judgeBtn.textContent = n.id === 'mainnet'
@@ -274,7 +275,7 @@ function flowDone(id, entries) {
 
 // One request at a time: disable competing actions while a run is active.
 function setBusy(busy) {
-  for (const id of ['primary-send', 'judge-demo', 'leak-run', 'report-run', 'bypass-run']) {
+  for (const id of ['primary-send', 'judge-demo', 'leak-run', 'report-run', 'bypass-run', 'net-testnet', 'net-mainnet', 'mode-shielded', 'mode-clearnet']) {
     const el = $(id);
     if (el) el.disabled = busy;
   }
@@ -356,9 +357,9 @@ for (const task of TASKS) {
 // recorded-evidence panel (judge.js): PASS only if every item
 // passes; failures stay pending in the checklist, never hidden,
 // and shielded steps never fall back to clearnet.
-function renderJudgeChecklist(check) {
+function renderJudgeChecklist(check, networkStamp = null) {
   const icon = { pass: '✓', fail: '✗', pending: '◌' };
-  return `<p class="judge-headline">${escapeHtml(check.headline)}</p>
+  return `${networkStamp ? `<p class="verdict-stamp">Network: ${escapeHtml(networkStamp)}</p>` : ''}<p class="judge-headline">${escapeHtml(check.headline)}</p>
     <ul class="judge-checklist">${check.items.map((i) => `
       <li class="judge-${i.status}"><strong>${icon[i.status]} ${escapeHtml(i.label)}</strong>
       — ${escapeHtml(i.detail)}</li>`).join('')}
@@ -381,6 +382,7 @@ $('judge-demo').addEventListener('click', async () => {
   const el = $('task-result');
   el.classList.remove('hidden');
   el.textContent = 'Running judge demo…';
+  const runNetwork = getNetwork();
   const flowData = {};
   const resultText = {
     F1: (r) => (r.blockNumber != null ? `${getNetwork().label} block ${r.blockNumber.toLocaleString()} returned via Nym.` : null),
@@ -440,11 +442,11 @@ $('judge-demo').addEventListener('click', async () => {
         flows: ['F1', 'F2', 'F5'].map((id) => flowData[id] || { id, attempted: false }),
         bypass,
       });
-      el.innerHTML = renderJudgeChecklist(check);
+      el.innerHTML = renderJudgeChecklist(check, `${runNetwork.label} · chain ${runNetwork.chainId}`);
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.3', network: getNetwork().id,
+        at: new Date().toISOString(), build: 'v0.4.4', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -511,7 +513,8 @@ function renderRecorded() {
       <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>
       ${escapeHtml(x.result)}</li>`).join('')}
     </ul>
-    ${renderJudgeChecklist(judgeChecklist(r.judge))}
+    <p class="muted small"><strong>Recorded scope:</strong> BSC testnet (97) only — not mainnet evidence.</p>
+    ${renderJudgeChecklist(judgeChecklist(r.judge), 'BSC testnet · chain 97 (recorded)')}
     <p class="muted small"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
     <p class="muted small"><strong>Bypass check:</strong> ${escapeHtml(r.bypass.detail)}</p>

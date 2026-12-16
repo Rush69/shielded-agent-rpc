@@ -330,3 +330,6 @@ no private keys. Sample addresses/contracts are public read-only.
 
 ## Status v0.4.3 (16 Dec 2026) — no zoom
 - Viewport maximum-scale=1, user-scalable=no + touch-action: manipulation (like CurveNest), on top of v0.4.2 mobile overflow fix.
+
+## Status v0.4.4 (16 Dec 2026) — Gemini UI pure
+- Segmented network toggle inside Judge card above CTA; sticky network badge; fresh load defaults testnet (no persistence); star removed, neutral labels; toggle locked while running; verdict stamped with network; recorded scope labelled testnet-only; manual controls collapsed below Proof; intro shortened. Includes v0.4.2 overflow + v0.4.3 no-zoom.
