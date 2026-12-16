@@ -90,6 +90,8 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
   color: var(--danger); border-color: var(--danger);
   background: rgba(255, 129, 121, .10);
 }
+.network-toggle .mode { min-height: 52px; font-size: 15px; font-weight: 700; touch-action: manipulation; }
+#net-mainnet:not(.active) { border-color: var(--bnb); color: var(--bnb); }
 .task-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .task-buttons .btn { font-size: 14px; }
 

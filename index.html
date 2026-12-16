@@ -84,16 +84,16 @@
       the shielded runtime (~18 MB) and connects to Nym. In shielded mode,
       declared flows then leave through one gateway via the mixnet, and the wait is shown
       honestly, with no fake progress.</p>
+      <p class="section-label">Judge demo network — one tap to mainnet read-only</p>
+      <div class="mode-toggle network-toggle" role="group" aria-label="BNB Chain network for Judge demo">
+        <button id="net-testnet" class="mode active" aria-pressed="true">BSC testnet (97)</button>
+        <button id="net-mainnet" class="mode" aria-pressed="false">★ BSC mainnet read-only (56)</button>
+      </div>
+      <p class="meta" id="network-note">BSC testnet (chain 97). One tap above switches the Judge demo to mainnet read-only evidence.</p>
       <div class="primary-row">
-        <button id="judge-demo" class="btn btn-primary btn-hero">▶ Judge demo — run full proof</button>
+        <button id="judge-demo" class="btn btn-primary btn-hero">▶ Judge demo — run full proof (BSC testnet)</button>
       </div>
       <p class="meta">One tap, complete demo checklist (mapped to the Nym rubric): labelled clearnet baseline (IP + chain/price/log latency) → same flows through Nym → your IP through Nym → bypass test last. Verdict first, pending items named, evidence below. First run downloads the shielded runtime (~18 MB); tunnel wait is shown honestly.</p>
-      <p class="section-label">Network (read-only, no signing)</p>
-      <div class="mode-toggle" role="group" aria-label="BNB Chain network">
-        <button id="net-testnet" class="mode active" aria-pressed="true">BSC testnet</button>
-        <button id="net-mainnet" class="mode" aria-pressed="false">BSC mainnet read-only</button>
-      </div>
-      <p class="meta" id="network-note">BSC testnet (chain 97).</p>
       <div class="primary-row">
         <button id="primary-send" class="btn">Send shielded request</button>
         <span class="meta">Chain status + BNB price only · observed 5–20s once connected</span>

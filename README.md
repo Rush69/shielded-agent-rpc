@@ -74,8 +74,9 @@ npm run build    # static dist/; shielded runtime lazy-loaded on first
                  # by scripts/split-worker.mjs (GitHub push size limit)
 ```
 
-Testnet only. No wallet connection, no signing, no real funds, no private
-keys. Sample wallet is a public read-only address.
+BSC testnet by default; BSC mainnet read-only is one tap in the Judge
+demo network toggle. No wallet connection, no signing, no real funds,
+no private keys. Sample addresses/contracts are public read-only.
 
 ## Status v0.2.0 (16 Dec 2026)
 
@@ -317,3 +318,9 @@ keys. Sample wallet is a public read-only address.
 - Reliability panel: multi-run Judge history (2 PASS / 1 PARTIAL recorded phone runs + this-device runs in localStorage), pass-rate with denominator, small sample stated.
 - Clearnet lockdown: second stricter CSP removes declared hosts after baseline; declared-host probe must fire securitypolicyviolation to count proven.
 - Evidence artifacts in `evidence/` (recorded, reliability, flow registry, SHA256SUMS; regenerate `node scripts/make-evidence.mjs`). Git tag remains maintainer action.
+
+## Status v0.4.1 (16 Dec 2026) — Cemong v0.4.0 audit fixes
+- README stale testnet-only line corrected: testnet default, mainnet read-only one tap.
+- Judge demo network toggle moved above the Judge demo button, larger tap
+  targets, mainnet highlighted; Judge button label names the selected
+  network so a judge sees testnet vs mainnet read-only before running.

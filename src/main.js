@@ -68,7 +68,13 @@ function renderNetwork() {
   $('net-mainnet').setAttribute('aria-pressed', String(n.id === 'mainnet'));
   $('network-note').textContent = n.id === 'mainnet'
     ? 'BSC mainnet read-only: block/balance/eth_call/eth_getLogs only. No wallet, no signing, no funds. F5 range 5 blocks (rate limits).'
-    : 'BSC testnet (chain 97). Switch to mainnet for read-only chain 56 evidence.';
+    : 'BSC testnet (chain 97). One tap above switches the Judge demo to mainnet read-only evidence.';
+  const judgeBtn = $('judge-demo');
+  if (judgeBtn && !judgeBtn.disabled) {
+    judgeBtn.textContent = n.id === 'mainnet'
+      ? '▶ Judge demo — run full proof (BSC mainnet read-only)'
+      : '▶ Judge demo — run full proof (BSC testnet)';
+  }
 }
 $('net-testnet').addEventListener('click', () => { setNetwork('testnet'); renderNetwork(); renderReport(); });
 $('net-mainnet').addEventListener('click', () => { setNetwork('mainnet'); renderNetwork(); renderReport(); });
@@ -438,7 +444,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.0', network: getNetwork().id,
+        at: new Date().toISOString(), build: 'v0.4.1', network: getNetwork().id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
