@@ -101,3 +101,82 @@ test('report pending keeps F5, bypass and F3 visible; narrow claim', () => {
   assert.match(r.claim, /do not prove every possible request is leak-free/);
   assert.ok(r.flows.every((f) => 'lastObserved' in f && Array.isArray(f.observations)));
 });
+
+import { extractBnbUsd } from '../src/flows.js';
+
+test('F1/F2/F5 declare fallback chains, 26s cap, retry-on-timeout, validate', () => {
+  const byId = Object.fromEntries(FLOWS.map((f) => [f.id, f]));
+  assert.equal(byId.F1.endpoints.length, 3);
+  assert.equal(byId.F2.endpoints.length, 3);
+  assert.equal(byId.F5.endpoints.length, 2);
+  for (const id of ['F1', 'F2', 'F5']) {
+    assert.equal(byId[id].attemptTimeoutMs.shielded, 26000, id);
+    assert.equal(byId[id].retryOnceOnTimeout, true, id);
+    assert.equal(byId[id].url, byId[id].endpoints[0].url, id);
+    assert.equal(typeof byId[id].validate, 'function', id);
+  }
+  assert.equal(isDeclaredUrl('https://bsc-testnet-rpc.publicnode.com'), true);
+  assert.equal(isDeclaredUrl('https://api.coinbase.com/v2/prices/BNB-USD/spot'), true);
+  assert.equal(isDeclaredUrl('https://api.etherscan.io/v2/api?chainid=97'), true);
+});
+
+test('extractBnbUsd normalizes provider shapes, rejects junk', () => {
+  assert.equal(extractBnbUsd({ binancecoin: { usd: 429.89 } }), 429.89);
+  assert.equal(extractBnbUsd({ data: { amount: '430.22' } }), 430.22);
+  assert.equal(extractBnbUsd({ result: { BNBUSD: { c: ['429.39000', '0.01'] } } }), 429.39);
+  assert.equal(extractBnbUsd({ status: '0', result: 'NOTOK' }), null);
+  assert.equal(extractBnbUsd(null), null);
+  const byId = Object.fromEntries(FLOWS.map((f) => [f.id, f]));
+  assert.equal(byId.F1.validate({ result: '0x8de3508' }), true);
+  assert.equal(byId.F1.validate({ error: { code: -32000 } }), false);
+  // Deprecated/free-tier explorer bodies must never verify F5.
+  assert.equal(byId.F5.validate({ status: '0', message: 'NOTOK', result: 'deprecated' }), false);
+  assert.equal(byId.F5.validate({ status: '1', result: [] }), true);
+});
+
+test('fallback chain: timeout on first endpoint, second succeeds, both logged', async () => {
+  const orig = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('operation timed out');
+    return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x123' }) };
+  };
+  try {
+    const before = getLog().length;
+    const { entry, data } = await shieldedRequest('F1', { mode: 'clearnet' });
+    assert.equal(entry.status, 'ok');
+    assert.match(entry.detail, /attempt 2\/3/);
+    assert.equal(data.result, '0x123');
+    const added = getLog().slice(before);
+    assert.equal(added.length, 2);
+    assert.equal(added[0].status, 'failed');
+    assert.match(added[0].detail, /attempt 1\/3.*timed out/);
+  } finally { globalThis.fetch = orig; }
+});
+
+test('retry once after whole chain times out; invalid body never ok', async () => {
+  const orig = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls <= 3) throw new Error('operation timed out');
+    return { ok: true, status: 200, text: async () => JSON.stringify({ result: '0xabc' }) };
+  };
+  try {
+    const { entry } = await shieldedRequest('F1', { mode: 'clearnet' });
+    assert.equal(calls, 4);
+    assert.equal(entry.status, 'ok');
+    assert.match(entry.detail, /retry after timeout/);
+  } finally { globalThis.fetch = orig; }
+
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ status: '0', message: 'NOTOK', result: 'deprecated V1' }),
+  });
+  try {
+    const { entry, data } = await shieldedRequest('F5', { mode: 'clearnet' });
+    assert.equal(entry.status, 'invalid-response');
+    assert.equal(data, null);
+  } finally { globalThis.fetch = orig; }
+});

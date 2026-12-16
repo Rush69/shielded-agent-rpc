@@ -7,18 +7,47 @@ export const FLOWS = [
   {
     id: 'F1',
     name: 'BSC testnet RPC',
-    purpose: 'Chain state: block number, balance, contract reads (chain 97)',
-    host: 'data-seed-prebsc-1-s1.bnbchain.org:8545',
+    // Phone 2026-12-16: F1 shielded timed out at the old 45s cap after a
+    // ready tunnel (earlier run ok in 1.1s) — mixnet exit flakiness, not
+    // a dead endpoint. Same medicine as F4: declared fallback chain of
+    // public BSC testnet RPCs (all verified 2026-12-16: eth_blockNumber
+    // 200 + CORS * for the labelled clearnet baseline), sequential
+    // attempts, every attempt logged, per-attempt cap 26s shielded (SDK
+    // operation timeout ~24s; a 45s cap only delays the fallback), plus
+    // one retry of the first endpoint if the whole chain times out.
+    purpose: 'Chain state: block number, balance, contract reads (chain 97; 3-endpoint public RPC fallback chain across providers/ports, every attempt logged)',
+    host: 'data-seed-prebsc-1-s1.bnbchain.org:8545 (+ 2 fallbacks)',
     url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
+    endpoints: [
+      { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
+      { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
+      { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
+    ],
+    attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
+    retryOnceOnTimeout: true,
+    // HTTP 200 with a JSON-RPC error body is not a successful read.
+    validate: (d) => typeof d?.result === 'string' && /^0x[0-9a-fA-F]+$/.test(d.result),
     method: 'POST',
     route: 'mixnet',
   },
   {
     id: 'F2',
     name: 'BNB price',
-    purpose: 'BNB/USD spot price for agent summaries',
-    host: 'api.coingecko.com',
+    // Fallback chain verified 2026-12-16 (200 + CORS): CoinGecko,
+    // Coinbase spot, Kraken ticker. Binance public API rejected (451
+    // restricted location). Response shapes differ per provider;
+    // extractBnbUsd() normalizes, validate() rejects shapeless bodies.
+    purpose: 'BNB/USD spot price for agent summaries (3-provider fallback chain: CoinGecko, Coinbase, Kraken; every attempt logged)',
+    host: 'api.coingecko.com (+ 2 fallbacks)',
     url: 'https://api.coingecko.com/api/v3/simple/price?ids=binancecoin&vs_currencies=usd',
+    endpoints: [
+      { host: 'api.coingecko.com', url: 'https://api.coingecko.com/api/v3/simple/price?ids=binancecoin&vs_currencies=usd' },
+      { host: 'api.coinbase.com', url: 'https://api.coinbase.com/v2/prices/BNB-USD/spot' },
+      { host: 'api.kraken.com', url: 'https://api.kraken.com/0/public/Ticker?pair=BNBUSD' },
+    ],
+    attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
+    retryOnceOnTimeout: true,
+    validate: (d) => extractBnbUsd(d) != null,
     method: 'GET',
     route: 'mixnet',
   },
@@ -62,9 +91,24 @@ export const FLOWS = [
   {
     id: 'F5',
     name: 'Explorer lookup',
-    purpose: 'BscScan testnet API: recent transactions for the sample wallet',
-    host: 'api-testnet.bscscan.com',
+    // Verified 2026-12-16: BscScan V1 answers HTTP 200 with
+    // status NOTOK "deprecated V1 endpoint", and Etherscan API V2
+    // answers HTTP 200 "Free API access is not supported for this
+    // chain" for chain 97. Both are in the chain so attempts are
+    // logged honestly, but validate() refuses to count either body
+    // as a verified explorer read — F5 stays pending until a keyed
+    // or keyless explorer API for chain 97 exists. HTTP 200 alone
+    // must never mark this flow verified.
+    purpose: 'Explorer API: recent transactions for the sample wallet (BscScan V1 deprecated + Etherscan V2 free tier excludes chain 97 — attempts logged, stays pending honestly)',
+    host: 'api-testnet.bscscan.com (+ 1 fallback)',
     url: `https://api-testnet.bscscan.com/api?module=account&action=txlist&address=${SAMPLE_WALLET}&page=1&offset=5&sort=desc`,
+    endpoints: [
+      { host: 'api-testnet.bscscan.com', url: `https://api-testnet.bscscan.com/api?module=account&action=txlist&address=${SAMPLE_WALLET}&page=1&offset=5&sort=desc` },
+      { host: 'api.etherscan.io', url: `https://api.etherscan.io/v2/api?chainid=97&module=account&action=txlist&address=${SAMPLE_WALLET}&page=1&offset=5&sort=desc` },
+    ],
+    attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
+    retryOnceOnTimeout: true,
+    validate: (d) => Array.isArray(d?.result),
     method: 'GET',
     route: 'mixnet',
   },
@@ -121,4 +165,16 @@ export function extractIp(data) {
     && candidate.split('.').every((o) => Number(o) <= 255);
   const v6 = /^[0-9a-fA-F:]+$/.test(candidate) && candidate.includes(':');
   return v4 || v6 ? candidate : null;
+}
+
+// BNB/USD from any F2 provider shape: CoinGecko {binancecoin:{usd}},
+// Coinbase {data:{amount}}, Kraken {result:{BNBUSD:{c:[price,...]}}}.
+// Returns a positive finite number or null — never a guessed price.
+export function extractBnbUsd(data) {
+  const raw = data?.binancecoin?.usd
+    ?? data?.data?.amount
+    ?? data?.result?.BNBUSD?.c?.[0]
+    ?? null;
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }

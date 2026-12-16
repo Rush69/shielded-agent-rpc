@@ -83,7 +83,7 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.2.1',
+    version: '0.2.2',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
     generatedAt: new Date().toISOString(),

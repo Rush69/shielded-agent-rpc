@@ -25,11 +25,11 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 
 | ID | Flow | Route |
 |----|------|-------|
-| F1 | BSC testnet RPC (chain 97) | mixnet |
-| F2 | BNB price (CoinGecko) | mixnet |
+| F1 | BSC testnet RPC (chain 97; 3-endpoint fallback: bnbchain s1, publicnode, bnbchain s2) | mixnet |
+| F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
 | F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
-| F5 | BscScan testnet lookup | mixnet |
+| F5 | Explorer lookup (BscScan V1 deprecated, Etherscan V2 free excludes chain 97 — pending honestly) | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
 
@@ -121,3 +121,15 @@ keys. Sample wallet is a public read-only address.
   actually blocked by CSP (securitypolicyviolation + external probe),
   mobile layout on Rico's phone. GitHub Pages may still need enabling
   (Settings -> Pages -> main + /docs).
+
+## Status v0.2.2 (16 Dec 2026)
+
+- Reliability: F1/F2/F5 get F4-style declared fallback chains, sequential
+  attempts, every attempt logged, 26s per-attempt shielded cap (was 45s),
+  one retry on the first endpoint with a fresh tunnel rebuild if the
+  whole chain times out, and last-answering endpoint preferred next call.
+- Response validation: HTTP 200 alone never verifies a flow. F1 requires
+  a hex JSON-RPC result, F2 a parseable positive BNB/USD price from any
+  provider shape, F5 an array result. This exposes F5 honestly: BscScan
+  V1 is deprecated and Etherscan V2 free tier excludes chain 97, so F5
+  stays pending until a keyed/keyless explorer API exists.

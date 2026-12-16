@@ -13,6 +13,8 @@
 import { flowById, isDeclaredUrl } from './flows.js';
 
 let mixFetchFn = null;
+let disconnectFn = null;
+const lastOkHost = new Map(); // flowId -> host that last answered; start there next call
 let insideGateway = false; // gateway-initiated fetches are declared, not bypass
 let tunnelState = 'idle'; // idle | connecting | ready | failed
 const log = [];
@@ -57,7 +59,17 @@ export function getTunnelState() {
   return tunnelState;
 }
 
-export async function ensureTunnel(onStage) {
+export async function ensureTunnel(onStage, { rebuild = false } = {}) {
+  if (rebuild && tunnelState === 'ready') {
+    // Exit flakiness: a dead exit/IPR fails every endpoint the same
+    // way, so endpoint fallback alone cannot rescue it. Disconnect
+    // and set up a fresh tunnel (new gateway/IPR selection), logged.
+    onStage?.('Rebuilding Nym tunnel · previous exit timed out');
+    try { await disconnectFn?.(); } catch { /* setup below is the test */ }
+    mixFetchFn = null;
+    setTunnelState('idle');
+    emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'rebuilding', latencyMs: 0, at: new Date().toISOString(), detail: 'Tunnel rebuild after timeout chain (declared infrastructure exception)' });
+  }
   if (tunnelState === 'ready') return true;
   if (tunnelState === 'connecting') return false;
   setTunnelState('connecting');
@@ -78,11 +90,19 @@ export async function ensureTunnel(onStage) {
       onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
       // forceTls: entry gateway is always wss:// (never plain ws://), which
       // is what the CSP wss: scheme allowance is scoped to.
-      await mod.setupMixTunnel({ forceTls: true });
+      // Setup itself can hang on gateway registration (observed Node
+      // 2026-12-16: websocket open, never ready). Cap it honestly
+      // instead of leaving the UI in connecting forever.
+      await Promise.race([
+        mod.setupMixTunnel({ forceTls: true }),
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000)),
+      ]);
     } finally {
       insideGateway = false;
     }
     mixFetchFn = mod.mixFetch;
+    disconnectFn = mod.disconnectMixTunnel;
     setTunnelState('ready');
     emit({
       kind: 'tunnel',
@@ -126,25 +146,36 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     return { entry, data: null };
   }
 
-  // Declared fallback chain (F4): try each endpoint once, log every
-  // attempt. Per-attempt cap is honest: the mixnet SDK has its own
-  // ~24s operation timeout, so a longer app cap cannot rescue a stuck
-  // exit — falling through to the next declared endpoint can.
-  const endpoints = flow.endpoints ?? [{ host: flow.host, url: flow.url }];
+  // Declared fallback chain (F1/F2/F4/F5): try each endpoint once,
+  // sequentially (parallel requests queue inside the SDK and starve),
+  // log every attempt. Per-attempt cap is honest: the mixnet SDK has
+  // its own ~24s operation timeout, so a longer app cap cannot rescue
+  // a stuck exit — falling through to the next declared endpoint can.
+  // Flows with retryOnceOnTimeout get ONE extra attempt on the first
+  // endpoint if the whole chain timed out (exit flakiness is often
+  // transient; phone F1 timed out once, succeeded in 1.1s another run).
+  // A response only counts ok if flow.validate (when declared) accepts
+  // the body — HTTP 200 with an error/deprecated body is logged as
+  // invalid-response and the chain continues, never counted verified.
+  const declared = flow.endpoints ?? [{ host: flow.host, url: flow.url }];
+  const pref = declared.findIndex((e) => e.host === lastOkHost.get(flowId));
+  const endpoints = pref > 0 ? [...declared.slice(pref), ...declared.slice(0, pref)] : declared;
+  const plan = endpoints.map((ep, i) => ({ ep, label: endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '' }));
   let lastEntry = null;
-  for (let i = 0; i < endpoints.length; i++) {
-    const ep = endpoints[i];
-    const attemptLabel = endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '';
+  let sawTimeout = false;
+  let retried = false;
+  for (let i = 0; i < plan.length; i++) {
+    const { ep, label: attemptLabel } = plan[i];
     if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
     const started = Date.now();
-    const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 45000 : 10000);
+    const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 26000 : 10000);
     const timeout = AbortSignal.timeout(capMs);
     const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response;
     try {
       if (mode === 'shielded') {
         onStage?.('Routing through Nym mixnet');
-        const ok = await ensureTunnel(onStage);
+        const ok = await ensureTunnel(onStage, { rebuild: plan[i].rebuild === true });
         if (!ok) throw new Error('Nym tunnel unavailable');
         response = await mixFetchFn(ep.url, { method: flow.method, ...init, signal: attemptSignal });
       } else {
@@ -159,30 +190,39 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
         }
       }
     } catch (e) {
+      const msg = String(e?.message || e);
+      if (/timed out|timeout|abort/i.test(msg) && !signal?.aborted) sawTimeout = true;
       lastEntry = {
         kind: 'flow', flowId, route: mode,
         status: signal?.aborted ? 'cancelled' : 'failed',
         latencyMs: Date.now() - started, at: new Date().toISOString(),
-        detail: `${ep.host}${attemptLabel}: ${String(e?.message || e)}`,
+        detail: `${ep.host}${attemptLabel}: ${msg}`,
       };
       emit(lastEntry);
       if (signal?.aborted) return { entry: lastEntry, data: null };
+      if (i === plan.length - 1 && flow.retryOnceOnTimeout && sawTimeout && !retried) {
+        retried = true;
+        plan.push({ ep: endpoints[0], label: ' (retry after timeout, fresh tunnel)', rebuild: mode === 'shielded' });
+      }
       continue;
     }
 
     const text = await response.text();
     let data = text;
     try { data = JSON.parse(text); } catch { /* keep text */ }
+    const valid = !flow.validate || flow.validate(data);
     lastEntry = {
       kind: 'flow', flowId, route: mode,
-      status: response.ok ? 'ok' : `http-${response.status}`,
+      status: !response.ok ? `http-${response.status}` : valid ? 'ok' : 'invalid-response',
       httpStatus: response.status,
       latencyMs: Date.now() - started, at: new Date().toISOString(),
-      detail: `${ep.host}${attemptLabel}`,
+      detail: valid || !response.ok
+        ? `${ep.host}${attemptLabel}`
+        : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body (not counted as verified)`,
     };
     emit(lastEntry);
-    if (response.ok) return { entry: lastEntry, data };
-    // HTTP error from one echo endpoint (e.g. CDN challenge): try next.
+    if (response.ok && valid) { lastOkHost.set(flowId, ep.host); return { entry: lastEntry, data }; }
+    // HTTP error or invalid body from one endpoint: try next declared.
   }
   return { entry: lastEntry, data: null };
 }
