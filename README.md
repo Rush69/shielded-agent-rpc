@@ -7,7 +7,7 @@ Nym and makes the privacy tradeoff inspectable with a clearnet comparison
 and routing report.
 
 An AI agent that can read BNB Chain state without broadcasting who is asking.
-Read-only testnet: no signing, no transactions, F3 LLM not configured.
+Read-only on BSC testnet (default) and BSC mainnet (option): no wallet, no signing, no transactions, no funds. F3 LLM via free keyless endpoint through Nym, public facts only.
 
 ## What it is
 
@@ -26,11 +26,11 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 
 | ID | Flow | Route |
 |----|------|-------|
-| F1 | BSC testnet RPC (chain 97; 4-endpoint fallback: publicnode, bsc-testnet.bnbchain.org, bnbchain s1, s2) | mixnet |
+| F1 | BNB Chain RPC (testnet chain 97 default / mainnet chain 56 read-only; 4-endpoint fallback per network, publicnode first; block + balance + WBNB totalSupply eth_call) | mixnet |
 | F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
-| F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
+| F3 | Agent LLM call (free keyless text.pollinations.ai, verified 2026-12-16; prompt = public chain facts only; shielded-only, never clearnet baseline; planner fallback) | mixnet |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
-| F5 | BNB Chain Testnet log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 100 blocks — not an explorer; range + match count shown) | mixnet |
+| F5 | BNB Chain log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 100 blocks testnet / 5 blocks mainnet — not an explorer; mainnet rate-limit prone, failures pending) | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
 
@@ -38,8 +38,7 @@ Verified definition: a flow is verified only after at least one
 successful, response-validated shielded (mixnet) request in this
 session — F5 only on its `eth_getLogs` response, never its anchor.
 Verified does not mean every attempt succeeded, the route is still
-healthy, or every possible request is leak-free. F3 is excluded from
-the configured denominator openly.
+healthy, or every possible request is leak-free. All 5 flows are configured; unverified stay pending.
 
 ## Enforcement, honestly
 
@@ -311,3 +310,10 @@ keys. Sample wallet is a public read-only address.
   larger tap target.
 
 ## Status v0.3.5 (16 Dec 2026) — Cemong reaudit fixes: recorded checklist test green (PASS 5/5, not live), recorded hash now canonical-JSON verifiable in tests, recorded judge data single-run (22:41) not mixed, README act→read, worker/wss disclosure, Leak Guard wraps XHR/sendBeacon/EventSource/Worker, verified definition explicit, old docs/assets chunks removed.
+
+## Status v0.4.0 (16 Dec 2026) — Cemong road-to-100
+- BNB mainnet read-only option (chain 56): F1/F5 endpoints per network, WBNB mainnet contract, F5 range 5 blocks; no signing/funds. Mainnet eth_getLogs rate-limit prone (verified probes) — pending until live success.
+- F3 LLM live via Nym: free keyless Pollinations endpoint (verified 200 + CORS *), public-facts prompt, shielded-only; deterministic planner with explicit plan + activity read.
+- Reliability panel: multi-run Judge history (2 PASS / 1 PARTIAL recorded phone runs + this-device runs in localStorage), pass-rate with denominator, small sample stated.
+- Clearnet lockdown: second stricter CSP removes declared hosts after baseline; declared-host probe must fire securitypolicyviolation to count proven.
+- Evidence artifacts in `evidence/` (recorded, reliability, flow registry, SHA256SUMS; regenerate `node scripts/make-evidence.mjs`). Git tag remains maintainer action.

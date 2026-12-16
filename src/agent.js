@@ -1,20 +1,22 @@
-// Deterministic baseline agent. LLM (F3) is an enhancement, never a
-// dependency; when it is not configured the method label says so.
+// Agent: deterministic planner + F3 LLM reasoning via Nym.
+// The planner always runs (plan + evidence summary); F3 adds an
+// LLM interpretation of PUBLIC chain data only, shielded-only.
+// If F3 fails, the planner summary stands and F3 stays pending.
 
 import { shieldedRequest } from './gateway.js';
-import { SAMPLE_WALLET, LOG_CONTRACT, LOG_RANGE_BLOCKS, extractIp, extractBnbUsd } from './flows.js';
+import { getNetwork, extractIp, extractBnbUsd, extractLlmText } from './flows.js';
 
 export const TASKS = [
   {
     id: 'wallet-summary',
     label: 'Wallet summary',
     prompt: 'Check the sample wallet: balance, BNB price, recent on-chain logs.',
-    flows: ['F1', 'F2', 'F5'],
+    flows: ['F1', 'F2', 'F5', 'F3'],
   },
   {
     id: 'chain-status',
     label: 'Chain status',
-    prompt: 'What is the current BSC testnet block and BNB price?',
+    prompt: 'What is the current BNB Chain block and BNB price?',
     flows: ['F1', 'F2'],
   },
   {
@@ -39,10 +41,10 @@ export async function runFlow(flowId, opts) {
       if (opts.signal?.aborted) {
         return { blockNumber: null, balanceWei: null, entries: [block.entry] };
       }
-      const balance = await shieldedRequest('F1', { ...opts, init: rpc('eth_getBalance', [SAMPLE_WALLET, 'latest']) });
+      const balance = await shieldedRequest('F1', { ...opts, init: rpc('eth_getBalance', [getNetwork().sample, 'latest']) });
       if (opts.signal?.aborted) return { blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null, balanceWei: null, wbnbSupplyWei: null, entries: [block.entry, balance.entry] };
       // Substantive eth_call: WBNB totalSupply() on BSC testnet.
-      const supply = await shieldedRequest('F1', { ...opts, init: rpc('eth_call', [{ to: LOG_CONTRACT, data: '0x18160ddd' }, 'latest']) });
+      const supply = await shieldedRequest('F1', { ...opts, init: rpc('eth_call', [{ to: getNetwork().logContract, data: '0x18160ddd' }, 'latest']) });
       return {
         blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null,
         balanceWei: balance.data?.result ? BigInt(balance.data.result).toString() : null,
@@ -55,8 +57,32 @@ export async function runFlow(flowId, opts) {
       return { bnbUsd: extractBnbUsd(r.data), entries: [r.entry] };
     }
     case 'F3': {
-      const r = await shieldedRequest('F3', opts);
-      return { llm: null, entries: [r.entry] };
+      // Shielded-only by policy: the LLM prompt never leaves over
+      // the clearnet baseline. Prompt = public chain data only.
+      if (opts.mode === 'clearnet') {
+        return { llm: null, llmSkipped: 'F3 is shielded-only; not sent over clearnet baseline.', entries: [] };
+      }
+      const c = opts.context || {};
+      const facts = [
+        `network=${getNetwork().label} chainId=${getNetwork().chainId}`,
+        c.blockNumber != null ? `block=${c.blockNumber}` : null,
+        c.bnbUsd != null ? `bnbUsd=${c.bnbUsd}` : null,
+        c.logQuery ? `wbnbLogsInRange=${c.logQuery.matchCount} range=${c.logQuery.fromBlock}-${c.logQuery.toBlock}` : null,
+      ].filter(Boolean).join('; ');
+      const r = await shieldedRequest('F3', {
+        ...opts,
+        init: {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: 'openai',
+            messages: [
+              { role: 'system', content: 'You are a BNB Chain agent. Answer in 2 short sentences using only the public facts given. Do not invent data. No financial advice.' },
+              { role: 'user', content: `Task: ${opts.taskLabel || 'chain summary'}. Public facts fetched via Nym mixnet: ${facts || 'none returned'}. What does this show, and what is still unknown?` },
+            ],
+          }),
+        },
+      });
+      return { llm: extractLlmText(r.data), entries: [r.entry] };
     }
     case 'F4': {
       const r = await shieldedRequest('F4', {
@@ -74,19 +100,20 @@ export async function runFlow(flowId, opts) {
       const head = await shieldedRequest('F5', { ...opts, evidence: 'anchor', init: rpc('eth_blockNumber') });
       const latest = typeof head.data?.result === 'string' ? parseInt(head.data.result, 16) : null;
       if (latest == null || opts.signal?.aborted) return { logQuery: null, entries: [head.entry] };
-      const fromBlock = Math.max(0, latest - LOG_RANGE_BLOCKS + 1); // inclusive range = exactly latest 100 blocks
+      const range = getNetwork().logRangeBlocks;
+      const fromBlock = Math.max(0, latest - range + 1); // inclusive range = exactly latest `range` blocks
       const r = await shieldedRequest('F5', {
         ...opts, evidence: 'log-query',
         init: rpc('eth_getLogs', [{
           fromBlock: `0x${fromBlock.toString(16)}`,
           toBlock: `0x${latest.toString(16)}`,
-          address: LOG_CONTRACT,
+          address: getNetwork().logContract,
         }]),
       });
       const logs = Array.isArray(r.data?.result) ? r.data.result : null;
       return {
         logQuery: logs ? {
-          contract: LOG_CONTRACT,
+          contract: getNetwork().logContract,
           fromBlock,
           toBlock: latest,
           matchCount: logs.length,
@@ -100,15 +127,37 @@ export async function runFlow(flowId, opts) {
   }
 }
 
+// Deterministic planner: explicit plan + activity read from the
+// evidence actually returned. No invented signals.
+export function planTask(taskId) {
+  const t = TASKS.find((x) => x.id === taskId);
+  if (!t) return [];
+  const why = {
+    F1: 'read chain head + WBNB contract state',
+    F2: 'price context',
+    F5: 'recent WBNB log activity in range',
+    F3: 'LLM interpretation of the public facts (shielded-only)',
+    F4: 'source-IP evidence',
+  };
+  return t.flows.map((id, i) => `Step ${i + 1}: ${id} — ${why[id] || id}, via one gateway.`);
+}
+
 export function summarize(taskId, results, mode) {
   const route = mode === 'shielded' ? 'through the Nym mixnet' : 'over clearnet (Leak Audit baseline)';
   const parts = [];
-  if (results.blockNumber != null) parts.push(`BSC testnet is at block ${results.blockNumber.toLocaleString()}.`);
-  if (results.wbnbSupplyWei != null) parts.push(`WBNB testnet totalSupply (eth_call): ${(Number(BigInt(results.wbnbSupplyWei)) / 1e18).toFixed(4)} WBNB.`);
-  if (results.balanceWei != null) parts.push(`Sample contract balance: ${(Number(BigInt(results.balanceWei)) / 1e18).toFixed(6)} tBNB.`);
+  if (results.blockNumber != null) parts.push(`${getNetwork().label} is at block ${results.blockNumber.toLocaleString()}.`);
+  if (results.wbnbSupplyWei != null) parts.push(`WBNB totalSupply (eth_call, ${getNetwork().label}): ${(Number(BigInt(results.wbnbSupplyWei)) / 1e18).toFixed(4)} WBNB.`);
+  if (results.balanceWei != null) parts.push(`Sample contract balance: ${(Number(BigInt(results.balanceWei)) / 1e18).toFixed(6)} ${getNetwork().symbol}.`);
   if (results.bnbUsd != null) parts.push(`BNB is $${results.bnbUsd}.`);
-  if (results.logQuery) parts.push(`F5 event log query ${mode === 'shielded' ? 'executed via Nym mixnet (VERIFIED \u2014 NYM SUCCESS)' : 'over clearnet baseline (not mixnet-verified)'}: ${results.logQuery.matchCount} matching WBNB log(s) found scanning the latest 100 blocks (${results.logQuery.fromBlock.toLocaleString()}\u2013${results.logQuery.toBlock.toLocaleString()}) \u2014 a block-range scan, not the latest 100 matching entries${results.logQuery.latestLogBlock != null ? `; latest matching log at block ${results.logQuery.latestLogBlock.toLocaleString()}` : ''}. On-chain log lookup, not an explorer.`);
+  if (results.logQuery) parts.push(`F5 event log query ${mode === 'shielded' ? 'executed via Nym mixnet (VERIFIED \u2014 NYM SUCCESS)' : 'over clearnet baseline (not mixnet-verified)'}: ${results.logQuery.matchCount} matching WBNB log(s) found scanning the latest ${getNetwork().logRangeBlocks} blocks (${results.logQuery.fromBlock.toLocaleString()}\u2013${results.logQuery.toBlock.toLocaleString()}) \u2014 a block-range scan, not the latest matching entries${results.logQuery.latestLogBlock != null ? `; latest matching log at block ${results.logQuery.latestLogBlock.toLocaleString()}` : ''}. On-chain log lookup, not an explorer.`);
   if (results.ip) parts.push(`Destinations see source IP ${results.ip}.`);
+  if (results.logQuery) {
+    const n = results.logQuery.matchCount;
+    parts.push(`Planner read: WBNB log activity in range is ${n === 0 ? 'none observed' : n < 10 ? 'light' : 'active'} (${n} log(s)); this is activity evidence, not a trading signal.`);
+  }
+  if (results.llm) parts.push(`Agent LLM (F3 via Nym): ${results.llm}`);
+  else if (results.llmSkipped) parts.push(results.llmSkipped);
   if (!parts.length) parts.push('No flow returned data. See the flow log for what failed.');
-  return `${parts.join(' ')} Fetched ${route}. Method: deterministic baseline (LLM flow F3 not configured in v0).`;
+  const plan = planTask(taskId);
+  return `${plan.length ? `Plan: ${plan.join(' ')} ` : ''}${parts.join(' ')} Fetched ${route}. Method: deterministic planner${results.llm ? ' + F3 LLM via Nym (public facts only)' : ' (F3 LLM pending/failed this run — planner summary stands)'}. Read-only, no signing.`;
 }

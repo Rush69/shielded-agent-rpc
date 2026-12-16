@@ -1,8 +1,55 @@
 // Flow Registry — single source of truth for every outbound flow.
 // A flow not listed here cannot leave the app through shieldedRequest().
 
-// Active public testnet contract (WBNB) as read-only sample: real balance/activity, no wallet.
-export const SAMPLE_WALLET = '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd';
+// Networks (v0.4.0, Cemong road-to-100): testnet default, BSC
+// mainnet read-only option. No wallet, no signing, no funds on
+// either network — eth_blockNumber / eth_getBalance / eth_call /
+// eth_getLogs only. Mainnet endpoints verified 2026-12-16 from VM:
+// publicnode + bnbchain dataseed 200 + CORS * for eth_blockNumber
+// and eth_call WBNB totalSupply; mainnet eth_getLogs is rate-limit
+// prone (publicnode -32005 / huge WBNB log volume, dataseed -32005)
+// so the mainnet F5 range is 5 blocks and failures stay pending,
+// never counted verified.
+export const NETWORKS = {
+  testnet: {
+    id: 'testnet', label: 'BSC testnet', chainId: 97, symbol: 'tBNB',
+    sample: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd',
+    logContract: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd',
+    logRangeBlocks: 100,
+    rpcEndpoints: [
+      { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
+      { host: 'bsc-testnet.bnbchain.org', url: 'https://bsc-testnet.bnbchain.org' },
+      { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
+      { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
+    ],
+  },
+  mainnet: {
+    id: 'mainnet', label: 'BSC mainnet (read-only)', chainId: 56, symbol: 'BNB',
+    sample: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+    logContract: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+    logRangeBlocks: 5,
+    rpcEndpoints: [
+      { host: 'bsc-rpc.publicnode.com', url: 'https://bsc-rpc.publicnode.com' },
+      { host: 'bsc-dataseed.bnbchain.org', url: 'https://bsc-dataseed.bnbchain.org' },
+      { host: 'bsc-dataseed1.bnbchain.org', url: 'https://bsc-dataseed1.bnbchain.org' },
+      { host: 'bsc-dataseed2.bnbchain.org', url: 'https://bsc-dataseed2.bnbchain.org' },
+    ],
+  },
+};
+let currentNetwork = 'testnet';
+try {
+  const saved = globalThis.localStorage?.getItem('shielded-network');
+  if (saved && NETWORKS[saved]) currentNetwork = saved;
+} catch { /* private mode */ }
+export function getNetwork() { return NETWORKS[currentNetwork]; }
+export function setNetwork(id) {
+  if (!NETWORKS[id]) throw new Error(`Unknown network ${id}`);
+  currentNetwork = id;
+  try { globalThis.localStorage?.setItem('shielded-network', id); } catch { /* ignore */ }
+  return NETWORKS[id];
+}
+// Active public WBNB contract as read-only sample: real balance/activity, no wallet.
+export const SAMPLE_WALLET = NETWORKS.testnet.sample;
 
 // F5 query target: WBNB on BSC testnet (chain 97). Verified live
 // 2026-12-16: eth_call symbol() -> "WBNB", contract code present,
@@ -15,7 +62,7 @@ export const FLOWS = [
   {
     id: 'F1',
     plain: 'Chain status check',
-    name: 'BSC testnet RPC',
+    name: 'BNB Chain RPC (testnet default, mainnet read-only option)',
     // Phone 2026-12-16: F1 shielded timed out at the old 45s cap after a
     // ready tunnel (earlier run ok in 1.1s) — mixnet exit flakiness, not
     // a dead endpoint. Same medicine as F4: declared fallback chain of
@@ -24,7 +71,7 @@ export const FLOWS = [
     // attempts, every attempt logged, per-attempt cap 26s shielded (SDK
     // operation timeout ~24s; a 45s cap only delays the fallback), plus
     // one retry of the first endpoint if the whole chain times out.
-    purpose: 'Chain state: block number, balance, contract reads (chain 97; 4-endpoint public RPC fallback chain, publicnode first, across providers/ports, every attempt logged)',
+    purpose: 'Chain state: block number, balance, WBNB totalSupply eth_call (BSC testnet chain 97 default or BSC mainnet chain 56 read-only; 4-endpoint public RPC fallback chain per network, publicnode first, every attempt logged; no signing, no funds)',
     host: 'bsc-testnet-rpc.publicnode.com (+ 3 fallbacks)',
     url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [
@@ -33,6 +80,7 @@ export const FLOWS = [
       { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
       { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
     ],
+    endpointsByNetwork: { testnet: NETWORKS.testnet.rpcEndpoints, mainnet: NETWORKS.mainnet.rpcEndpoints },
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
     retryOnceOnTimeout: true,
     // HTTP 200 with a JSON-RPC error body is not a successful read.
@@ -65,13 +113,25 @@ export const FLOWS = [
   {
     id: 'F3',
     plain: 'Agent LLM call',
-    name: 'Agent LLM call',
-    purpose: 'Optional LLM enhancement. Baseline planner runs without it; no key is bundled, so v0 reports this flow honestly as not configured.',
-    host: '(not configured)',
-    url: null,
+    name: 'Agent LLM call (free keyless endpoint via Nym)',
+    // Verified 2026-12-16 from VM: POST text.pollinations.ai/openai
+    // 200 + CORS * with no key, OpenAI-shaped chat completion.
+    // Third-party free service, no SLA and no model claim: the
+    // prompt contains ONLY public chain data already fetched
+    // (block/price/log count) plus the task label — never IPs,
+    // wallet keys, or personal data. Shielded-only by policy:
+    // agent.js refuses to send F3 over the clearnet baseline.
+    // If it fails, the deterministic planner summary stands and
+    // F3 stays pending, never counted verified.
+    purpose: 'LLM agent reasoning over public chain data, routed via Nym mixnet to a free keyless endpoint (text.pollinations.ai, no key bundled, no SLA); prompt is public data only; deterministic planner fallback if it fails',
+    host: 'text.pollinations.ai',
+    url: 'https://text.pollinations.ai/openai',
+    endpoints: [{ host: 'text.pollinations.ai', url: 'https://text.pollinations.ai/openai' }],
+    attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
+    retryOnceOnTimeout: true,
+    validate: (d) => extractLlmText(d) != null,
     method: 'POST',
     route: 'mixnet',
-    notConfigured: true,
   },
   {
     id: 'F4',
@@ -130,8 +190,8 @@ export const FLOWS = [
     // Two requests per run, both logged as F5: eth_blockNumber to
     // anchor the range, then eth_getLogs for [latest-100, latest].
     plain: 'Event log query',
-    name: 'BNB Chain Testnet event log query',
-    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks (a block range, not the latest 100 matching log entries) for WBNB testnet contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (4-endpoint public RPC fallback chain, publicnode first — the only keyless endpoint verified serving eth_getLogs — plus a 443 bnbchain host, every attempt logged)',
+    name: 'BNB Chain event log query (testnet 100 blocks / mainnet 5 blocks)',
+    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks on testnet / 5 blocks on mainnet read-only (a block range, not the latest matching log entries; mainnet range is small because WBNB mainnet log volume + public rate limits) for WBNB contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (4-endpoint public RPC fallback chain, publicnode first — the only keyless endpoint verified serving eth_getLogs — plus a 443 bnbchain host, every attempt logged)',
     host: 'bsc-testnet-rpc.publicnode.com (+ 3 fallbacks)',
     url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [
@@ -140,6 +200,7 @@ export const FLOWS = [
       { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
       { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
     ],
+    endpointsByNetwork: { testnet: NETWORKS.testnet.rpcEndpoints, mainnet: NETWORKS.mainnet.rpcEndpoints },
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
     retryOnceOnTimeout: true,
     // Step 1 (eth_blockNumber): hex result. Step 2 (eth_getLogs):
@@ -177,7 +238,7 @@ export function isDeclaredUrl(url) {
   try {
     const u = new URL(url);
     return FLOWS.some((f) => {
-      const urls = [f.url, ...(f.endpoints?.map((e) => e.url) ?? [])].filter(Boolean);
+      const urls = [f.url, ...(f.endpoints?.map((e) => e.url) ?? []), ...Object.values(f.endpointsByNetwork ?? {}).flat().map((e) => e.url)].filter(Boolean);
       return urls.some((x) => new URL(x).host === u.host);
     });
   } catch {
@@ -215,4 +276,11 @@ export function extractBnbUsd(data) {
     ?? null;
   const n = typeof raw === 'number' ? raw : Number(raw);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// OpenAI-shaped chat completion -> assistant text, or null.
+// Never echo arbitrary bodies as an LLM answer.
+export function extractLlmText(data) {
+  const t = data?.choices?.[0]?.message?.content;
+  return typeof t === 'string' && t.trim() ? t.trim().slice(0, 600) : null;
 }

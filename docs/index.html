@@ -30,6 +30,11 @@
     https://data-seed-prebsc-1-s2.bnbchain.org:8545
     https://bsc-testnet-rpc.publicnode.com
     https://bsc-testnet.bnbchain.org
+    https://bsc-rpc.publicnode.com
+    https://bsc-dataseed.bnbchain.org
+    https://bsc-dataseed1.bnbchain.org
+    https://bsc-dataseed2.bnbchain.org
+    https://text.pollinations.ai
     https://api.coingecko.com
     https://api.coinbase.com
     https://api.kraken.com
@@ -55,7 +60,7 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-Ccx-jB04.js"></script>
+  <script type="module" crossorigin src="./assets/index-sBQXSfsy.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-c1DJ_Jad.css">
 </head>
 <body>
@@ -84,6 +89,12 @@
         <button id="judge-demo" class="btn btn-primary btn-hero">▶ Judge demo — run full proof</button>
       </div>
       <p class="meta">One tap, complete demo checklist (mapped to the Nym rubric): labelled clearnet baseline (IP + chain/price/log latency) → same flows through Nym → your IP through Nym → bypass test last. Verdict first, pending items named, evidence below. First run downloads the shielded runtime (~18 MB); tunnel wait is shown honestly.</p>
+      <p class="section-label">Network (read-only, no signing)</p>
+      <div class="mode-toggle" role="group" aria-label="BNB Chain network">
+        <button id="net-testnet" class="mode active" aria-pressed="true">BSC testnet</button>
+        <button id="net-mainnet" class="mode" aria-pressed="false">BSC mainnet read-only</button>
+      </div>
+      <p class="meta" id="network-note">BSC testnet (chain 97).</p>
       <div class="primary-row">
         <button id="primary-send" class="btn">Send shielded request</button>
         <span class="meta">Chain status + BNB price only · observed 5–20s once connected</span>
@@ -163,22 +174,23 @@
     <div class="card">
       <h2>Routing Report</h2>
       <p class="coverage"><span id="coverage-score">0 shielded flows verified</span></p>
-      <p class="muted" id="coverage-sub">of 4 configured</p>
+      <p class="muted" id="coverage-sub">of 5 configured</p>
       <div id="report-pending" class="pending-box hidden"></div>
       <div class="count-row" aria-label="Flow counts">
         <div class="count"><strong id="count-declared">5</strong><span>Declared</span></div>
-        <div class="count"><strong id="count-configured">4</strong><span>Configured</span></div>
+        <div class="count"><strong id="count-configured">5</strong><span>Configured</span></div>
         <div class="count"><strong id="count-verified">0</strong><span>Verified</span></div>
       </div>
       <p class="muted">Verified = at least one successful, response-validated
       shielded request in this session (F5: eth_getLogs only). It does not mean
-      every attempt succeeded or the route is still healthy. An unrun flow is not evidence of shielding. F3 (LLM) is declared
-      but not configured — excluded from the configured count openly, not hidden.</p>
+      every attempt succeeded or the route is still healthy. An unrun flow is not evidence of shielding. All 5 flows are
+      configured (F3 LLM shielded-only, public facts only); unverified flows stay pending.</p>
       <div class="row">
         <button id="report-run" class="btn btn-primary">Run full report</button>
         <button id="report-export" class="btn">Export JSON</button>
         <button id="bypass-run" class="btn">Run bypass test</button>
       </div>
+      <div class="recorded-box" id="reliability-panel" aria-label="Reliability history"></div>
       <div class="recorded-box" id="recorded-evidence" aria-label="Recorded evidence, not live"></div>
       <div id="report-body"></div>
     </div>
@@ -228,8 +240,16 @@
       same queries shielded — a provider could correlate the identical
       clearnet and shielded queries by timing/content. That correlation is
       a demo-method limit, disclosed here; shielded-only runs avoid it.</p>
-      <p class="muted">Testnet only. No wallet connection, no signing, no real funds.
-      Sample wallet is a public read-only address.</p>
+      <h3>Clearnet lockdown (after baseline)</h3>
+      <p class="muted">Declared provider hosts stay in the static CSP for the
+      labelled baseline. Lockdown injects a second stricter CSP removing them
+      from <code>connect-src</code> (browsers enforce the intersection), then
+      probes a declared host directly — proven only by a CSP violation event.
+      Baseline then needs a reload; shielded flows continue via Nym.</p>
+      <button id="lockdown-run" class="btn">Lock down clearnet + probe declared host</button>
+      <p class="muted" id="lockdown-verdict">Not applied this session.</p>
+      <p class="muted">Read-only on testnet and mainnet. No wallet connection, no signing, no real funds.
+      Sample is the public WBNB contract. F3 LLM prompt contains public chain facts only, shielded-only.</p>
     </div>
   </section>
 </main>

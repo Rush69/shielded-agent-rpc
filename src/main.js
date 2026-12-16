@@ -1,6 +1,7 @@
 import { TASKS, runFlow, summarize } from './agent.js';
-import { FLOWS } from './flows.js';
-import { installLeakGuard, bypassTest, onLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
+import { FLOWS, getNetwork, setNetwork } from './flows.js';
+import { reliabilityStats, recordDeviceRun } from './reliability.js';
+import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, onLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 import { judgeChecklist, entriesLatencyMs } from './judge.js';
@@ -57,6 +58,20 @@ function setMode(next) {
 }
 $('mode-shielded').addEventListener('click', () => setMode('shielded'));
 $('mode-clearnet').addEventListener('click', () => setMode('clearnet'));
+
+// Network toggle: testnet default, mainnet READ-ONLY (no signing/funds).
+function renderNetwork() {
+  const n = getNetwork();
+  $('net-testnet').classList.toggle('active', n.id === 'testnet');
+  $('net-mainnet').classList.toggle('active', n.id === 'mainnet');
+  $('net-testnet').setAttribute('aria-pressed', String(n.id === 'testnet'));
+  $('net-mainnet').setAttribute('aria-pressed', String(n.id === 'mainnet'));
+  $('network-note').textContent = n.id === 'mainnet'
+    ? 'BSC mainnet read-only: block/balance/eth_call/eth_getLogs only. No wallet, no signing, no funds. F5 range 5 blocks (rate limits).'
+    : 'BSC testnet (chain 97). Switch to mainnet for read-only chain 56 evidence.';
+}
+$('net-testnet').addEventListener('click', () => { setNetwork('testnet'); renderNetwork(); renderReport(); });
+$('net-mainnet').addEventListener('click', () => { setNetwork('mainnet'); renderNetwork(); renderReport(); });
 
 // Tunnel pill + flow log
 function renderTunnel() {
@@ -155,7 +170,7 @@ function renderProof() {
       : '✗ Nothing verified yet this session — failures below are shown, not hidden.';
     summary.innerHTML = `
       <p class="proof-head">${escapeHtml(verdict)}</p>
-      <p class="meta">${n} of 4 configured checks verified. Recorded past runs are separate, in the Report tab.</p>
+      <p class="meta">${n} of 5 configured checks verified. Recorded past runs are separate, in the Report tab.</p>
       <ul class="proof-latest">${proof.latest.map((e) => `
         <li><span class="${e.status === 'ok' ? 'ok' : e.status === 'failed' ? 'bad' : ''}">${escapeHtml(plainLabel(e.flowId))} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
         · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`).join('')}
@@ -292,7 +307,7 @@ async function runTask(task) {
     for (const flowId of task.flows) {
       if (signal.aborted) break;
       stage(mode === 'shielded' ? `Step 3 of 3 · ${plainLabel(flowId)} through Nym — slower than direct, that is the privacy cost.` : `Baseline · ${plainLabel(flowId)} without Nym (labelled).`);
-      const r = await runFlow(flowId, { mode, signal, onStage: stage });
+      const r = await runFlow(flowId, { mode, signal, onStage: stage, context: results, taskLabel: task.label });
       Object.assign(results, r);
       allEntries.push(...r.entries);
       flowDone(flowId, r.entries);
@@ -362,7 +377,7 @@ $('judge-demo').addEventListener('click', async () => {
   el.textContent = 'Running judge demo…';
   const flowData = {};
   const resultText = {
-    F1: (r) => (r.blockNumber != null ? `BSC testnet block ${r.blockNumber.toLocaleString()} returned via Nym.` : null),
+    F1: (r) => (r.blockNumber != null ? `${getNetwork().label} block ${r.blockNumber.toLocaleString()} returned via Nym.` : null),
     F2: (r) => (r.bnbUsd != null ? `BNB $${r.bnbUsd} returned via Nym.` : null),
     F5: (r) => (r.logQuery ? `${r.logQuery.matchCount} matching WBNB log(s) in blocks ${r.logQuery.fromBlock.toLocaleString()}–${r.logQuery.toBlock.toLocaleString()} via Nym (eth_getLogs, not an explorer).` : null),
   };
@@ -413,12 +428,20 @@ $('judge-demo').addEventListener('click', async () => {
     if (signal.aborted) {
       el.textContent = `Judge demo cancelled. ${cancelCopy(runtimeCached)} Nothing was sent directly as a fallback.`;
     } else {
-      el.innerHTML = renderJudgeChecklist(judgeChecklist({
+      const check = judgeChecklist({
         source: 'live',
         ip: { clear: clearIp.ip, shielded: shieldedIp.ip },
         flows: ['F1', 'F2', 'F5'].map((id) => flowData[id] || { id, attempted: false }),
         bypass,
-      }));
+      });
+      el.innerHTML = renderJudgeChecklist(check);
+      // Reliability history: verdict counts only, no IPs.
+      const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
+      recordDeviceRun({
+        at: new Date().toISOString(), build: 'v0.4.0', network: getNetwork().id,
+        verdict: check.verdict, passed: check.passed, total: check.total,
+        tunnelSetupMs: setup?.latencyMs ?? null,
+      });
     }
   } finally {
     endWait();
@@ -514,6 +537,12 @@ function renderReport() {
     <p class="section-label" style="margin-top:0">Pending — not yet evidence</p>
     <ul class="pending-list">${r.pending.map((p) => `<li><strong>${escapeHtml(p.label)}</strong> · ${escapeHtml(p.status)}</li>`).join('')}</ul>` : '';
   renderRecorded();
+  const rel = reliabilityStats();
+  $('reliability-panel').innerHTML = `
+    <p class="section-label" style="margin-top:0">Reliability — multi-run Judge demo history</p>
+    <p class="muted small">${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs
+    (${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS)${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
+    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${x.passed}/${x.total}</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>`;
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);
     const obs = f.lastObserved;
@@ -555,13 +584,15 @@ function renderReport() {
 }
 $('report-run').addEventListener('click', async () => {
   setBusy(true);
-  const signal = startWait('Running full Routing Report (shielded)', ['F1', 'F2', 'F4', 'F5']);
+  const signal = startWait('Running full Routing Report (shielded)', ['F1', 'F2', 'F4', 'F5', 'F3']);
   document.querySelector('[data-tab="console"]').click();
   try {
-    for (const flowId of ['F1', 'F2', 'F4', 'F5']) {
+    const ctx = {};
+    for (const flowId of ['F1', 'F2', 'F4', 'F5', 'F3']) {
       if (signal.aborted) break;
       stage(`Step 3 of 3 · ${plainLabel(flowId)} through Nym…`);
-      const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage });
+      const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage, context: ctx, taskLabel: 'Routing Report' });
+      Object.assign(ctx, r);
       flowDone(flowId, r.entries);
     }
     if (!signal.aborted) await bypassTest(signal);
@@ -578,6 +609,19 @@ $('bypass-run').addEventListener('click', async () => {
   renderReport();
 });
 
+$('lockdown-run').addEventListener('click', async () => {
+  const out = $('lockdown-verdict');
+  out.textContent = 'Applying stricter CSP (declared hosts removed), then probing a declared host directly…';
+  applyClearnetLockdown();
+  setBusy(true);
+  try {
+    const probe = await declaredHostProbe();
+    out.textContent = probe.status === 'blocked'
+      ? '✓ Lockdown proven: direct fetch to a declared provider host was blocked by CSP (securitypolicyviolation). Clearnet baseline now needs a reload; shielded flows continue via Nym.'
+      : `Lockdown applied but NOT proven (${probe.status}): ${probe.detail} Reload to restore baseline.`;
+  } finally { setBusy(false); renderReport(); }
+});
+renderNetwork();
 renderTunnel();
 renderProof();
 renderReport();

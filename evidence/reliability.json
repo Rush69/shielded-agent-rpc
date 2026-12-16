@@ -1,0 +1,69 @@
+{
+  "historicalRuns": [
+    {
+      "at": "2026-12-16 22:41 WIB",
+      "build": "v0.3.3",
+      "network": "testnet",
+      "verdict": "PASS",
+      "passed": 5,
+      "total": 5,
+      "source": "recorded phone run"
+    },
+    {
+      "at": "2026-12-16 23:00 WIB",
+      "build": "v0.3.4",
+      "network": "testnet",
+      "verdict": "PASS",
+      "passed": 5,
+      "total": 5,
+      "source": "recorded phone run"
+    },
+    {
+      "at": "2026-12-16 23:26 WIB",
+      "build": "v0.3.5",
+      "network": "testnet",
+      "verdict": "PARTIAL",
+      "passed": 2,
+      "total": 5,
+      "source": "recorded phone run (Nym topology thin; IP + bypass passed, RPC flows failed)"
+    }
+  ],
+  "statsHistoricalOnly": {
+    "runs": [
+      {
+        "at": "2026-12-16 22:41 WIB",
+        "build": "v0.3.3",
+        "network": "testnet",
+        "verdict": "PASS",
+        "passed": 5,
+        "total": 5,
+        "source": "recorded phone run"
+      },
+      {
+        "at": "2026-12-16 23:00 WIB",
+        "build": "v0.3.4",
+        "network": "testnet",
+        "verdict": "PASS",
+        "passed": 5,
+        "total": 5,
+        "source": "recorded phone run"
+      },
+      {
+        "at": "2026-12-16 23:26 WIB",
+        "build": "v0.3.5",
+        "network": "testnet",
+        "verdict": "PARTIAL",
+        "passed": 2,
+        "total": 5,
+        "source": "recorded phone run (Nym topology thin; IP + bypass passed, RPC flows failed)"
+      }
+    ],
+    "totalRuns": 3,
+    "pass": 2,
+    "partial": 1,
+    "failed": 0,
+    "passRate": 0.6666666666666666,
+    "medianTunnelSetupMs": null,
+    "note": "Small sample (3 Judge demo runs: 3 recorded phone runs 2026-12-16 + 0 on this device). Pass-rate is descriptive, not a guarantee; Nym topology thinness caused the PARTIAL run. Failures are counted, not hidden."
+  }
+}

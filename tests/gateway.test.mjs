@@ -7,9 +7,9 @@ import { buildReport, proofFromLog } from '../src/report.js';
 import { judgeChecklist, entriesLatencyMs } from '../src/judge.js';
 import { RECORDED_EVIDENCE, canonicalRecordedJson } from '../src/recorded.js';
 
-test('registry declares 5 flows, 4 configured, 2 exceptions', () => {
+test('registry declares 5 flows, 5 configured, 2 exceptions', () => {
   assert.equal(FLOWS.length, 5);
-  assert.equal(FLOWS.filter((f) => !f.notConfigured).length, 4);
+  assert.equal(FLOWS.filter((f) => !f.notConfigured).length, 5);
   assert.equal(EXCEPTIONS.length, 2);
   assert.ok(FLOWS.every((f) => f.route === 'mixnet'));
 });
@@ -41,18 +41,25 @@ test('undeclared flow is refused by policy', async () => {
   await assert.rejects(() => shieldedRequest('F99'), /Undeclared flow/);
 });
 
-test('F3 not-configured is honest, logged, no network', async () => {
-  const { entry, data } = await shieldedRequest('F3');
-  assert.equal(entry.status, 'not-configured');
-  assert.equal(data, null);
-  assert.ok(getLog().some((e) => e.flowId === 'F3'));
+test('F3 configured keyless, validate only real chat text', async () => {
+  const f3 = FLOWS.find((f) => f.id === 'F3');
+  assert.equal(f3.url, 'https://text.pollinations.ai/openai');
+  assert.equal(isDeclaredUrl(f3.url), true);
+  assert.equal(f3.validate({ choices: [{ message: { content: 'ok' } }] }), true);
+  assert.equal(f3.validate({ error: 'nope' }), false);
+  // Clearnet baseline never sends the LLM prompt.
+  const { runFlow: rf } = await import('../src/agent.js');
+  const r = await rf('F3', { mode: 'clearnet', context: { blockNumber: 1 } });
+  assert.equal(r.llm, null);
+  assert.match(r.llmSkipped, /shielded-only/);
+  assert.equal(r.entries.length, 0);
 });
 
-test('report coverage excludes F3 openly', () => {
+test('report coverage: all 5 configured incl F3', () => {
   const r = buildReport();
   assert.equal(r.coverage.declaredFlows, 5);
-  assert.equal(r.coverage.configuredFlows, 4);
-  assert.match(r.coverage.note, /not configured/);
+  assert.equal(r.coverage.configuredFlows, 5);
+  assert.match(r.coverage.note, /All 5 declared flows are configured/);
   assert.match(r.enforcement.limits, /entry gateway/);
 });
 
@@ -70,7 +77,7 @@ test('tunnel microcopy states shielding honestly per state', () => {
 test('report counts declared/configured/verified separately', () => {
   const r = buildReport();
   assert.equal(r.coverage.declaredFlows, 5);
-  assert.equal(r.coverage.configuredFlows, 4);
+  assert.equal(r.coverage.configuredFlows, 5);
   assert.equal(r.coverage.verifiedFlows, 0);
   assert.ok(r.flows.every((f) => f.verified === false));
   assert.ok(r.flows.every((f) => 'lastShieldedMs' in f && 'purpose' in f));
@@ -150,9 +157,9 @@ test('extractBnbUsd normalizes provider shapes, rejects junk', () => {
   assert.equal(byId.F5.validate({ result: [] }), true);
   assert.equal(byId.F5.validate({ result: [{ blockNumber: '0x8de6659', address: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' }] }), true);
   assert.equal(byId.F5.validate({ result: [{ nope: 1 }] }), false);
-  assert.match(byId.F5.name, /BNB Chain Testnet event log query/);
+  assert.match(byId.F5.name, /BNB Chain event log query \(testnet 100 blocks \/ mainnet 5 blocks\)/);
   assert.match(byId.F5.purpose, /executed via Nym mixnet/);
-  assert.match(byId.F5.purpose, /latest 100 blocks \(a block range, not the latest 100 matching log entries\)/);
+  assert.match(byId.F5.purpose, /latest 100 blocks on testnet \/ 5 blocks on mainnet/);
   assert.match(byId.F5.purpose, /VERIFIED .* only after a successful mixnet eth_getLogs/);
   assert.match(byId.F5.purpose, /not an explorer/);
 });
@@ -289,7 +296,7 @@ test('F5 runFlow anchors range then eth_getLogs, summary shows range+count', asy
     const s = summarize('wallet-summary', r, 'shielded');
     assert.match(s, /F5 event log query executed via Nym mixnet \(VERIFIED/);
     assert.match(s, /2 matching WBNB log\(s\) found scanning the latest 100 blocks/);
-    assert.match(s, /not the latest 100 matching entries/);
+    assert.match(s, /not the latest matching entries/);
     assert.match(s, /not an explorer/);
   } finally { globalThis.fetch = orig; }
 });
@@ -612,4 +619,56 @@ test('Leak Guard wraps XHR, sendBeacon, EventSource, Worker (main thread)', () =
   assert.match(details, /Direct EventSource outside gateway/);
   assert.match(details, /Worker created outside gateway/);
   assert.match(details, /traffic inside workers is not visible/);
+});
+
+import { NETWORKS, getNetwork, setNetwork, extractLlmText } from '../src/flows.js';
+import { reliabilityStats, HISTORICAL_RUNS } from '../src/reliability.js';
+import { LOCKDOWN_CSP } from '../src/gateway.js';
+import { planTask } from '../src/agent.js';
+
+test('mainnet read-only option: endpoints, WBNB, 5-block F5 range', () => {
+  assert.equal(NETWORKS.mainnet.chainId, 56);
+  assert.equal(NETWORKS.mainnet.logRangeBlocks, 5);
+  assert.equal(NETWORKS.mainnet.logContract, '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c');
+  const byId = Object.fromEntries(FLOWS.map((f) => [f.id, f]));
+  assert.equal(byId.F1.endpointsByNetwork.mainnet[0].host, 'bsc-rpc.publicnode.com');
+  assert.equal(byId.F5.endpointsByNetwork.mainnet.length, 4);
+  assert.equal(isDeclaredUrl('https://bsc-rpc.publicnode.com'), true);
+  assert.equal(isDeclaredUrl('https://bsc-dataseed.bnbchain.org'), true);
+  setNetwork('mainnet');
+  assert.equal(getNetwork().id, 'mainnet');
+  assert.match(buildReport().network, /mainnet.*chain 56/);
+  setNetwork('testnet');
+  assert.throws(() => setNetwork('nope'), /Unknown network/);
+});
+
+test('reliability stats count PARTIAL, state small sample', () => {
+  const st = reliabilityStats([]);
+  assert.equal(st.totalRuns, HISTORICAL_RUNS.length);
+  assert.equal(st.pass, 2);
+  assert.equal(st.partial, 1);
+  assert.ok(Math.abs(st.passRate - 2 / 3) < 1e-9);
+  assert.match(st.note, /Small sample/);
+  assert.match(st.note, /not a guarantee/);
+  const withDevice = reliabilityStats([{ verdict: 'PASS', passed: 5, total: 5, tunnelSetupMs: 12000 }]);
+  assert.equal(withDevice.totalRuns, 4);
+  assert.equal(withDevice.medianTunnelSetupMs, 12000);
+  assert.equal(buildReport().reliability.totalRuns >= 3, true);
+});
+
+test('lockdown CSP removes declared providers, keeps Nym + wss', () => {
+  for (const host of ['publicnode', 'coingecko', 'pollinations', 'icanhazip', 'bnbchain.org']) {
+    assert.ok(!LOCKDOWN_CSP.includes(host), host);
+  }
+  assert.match(LOCKDOWN_CSP, /validator\.nymtech\.net/);
+  assert.match(LOCKDOWN_CSP, /wss:/);
+});
+
+test('planner is explicit; LLM text extraction strict', () => {
+  const plan = planTask('wallet-summary');
+  assert.equal(plan.length, 4);
+  assert.match(plan[3], /F3.*shielded-only/);
+  assert.equal(extractLlmText({ choices: [{ message: { content: ' hi ' } }] }), 'hi');
+  assert.equal(extractLlmText({ choices: [{ message: { content: '' } }] }), null);
+  assert.equal(extractLlmText(null), null);
 });

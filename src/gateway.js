@@ -10,7 +10,7 @@
 // - Neither layer protects against arbitrary malicious code, extensions,
 //   or a compromised runtime. The Threat Model tab says this plainly.
 
-import { flowById, isDeclaredUrl } from './flows.js';
+import { flowById, isDeclaredUrl, getNetwork } from './flows.js';
 
 let mixFetchFn = null;
 let disconnectFn = null;
@@ -306,8 +306,8 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   // A response only counts ok if flow.validate (when declared) accepts
   // the body — HTTP 200 with an error/deprecated body is logged as
   // invalid-response and the chain continues, never counted verified.
-  const declared = flow.endpoints ?? [{ host: flow.host, url: flow.url }];
-  const pref = declared.findIndex((e) => e.host === lastOkHost.get(flowId));
+  const declared = flow.endpointsByNetwork?.[getNetwork().id] ?? flow.endpoints ?? [{ host: flow.host, url: flow.url }];
+  const pref = declared.findIndex((e) => e.host === lastOkHost.get(`${flowId}:${getNetwork().id}`));
   const endpoints = pref > 0 ? [...declared.slice(pref), ...declared.slice(0, pref)] : declared;
   const plan = endpoints.map((ep, i) => ({ ep, label: endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '' }));
   // Degraded route recovers once, before this request's first
@@ -434,7 +434,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
         : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body (not counted as verified)`,
     };
     emit(lastEntry);
-    if (response.ok && valid) { lastOkHost.set(flowId, ep.host); return { entry: lastEntry, data }; }
+    if (response.ok && valid) { lastOkHost.set(`${flowId}:${getNetwork().id}`, ep.host); return { entry: lastEntry, data }; }
     // HTTP error or invalid body from one endpoint: try next declared.
   }
   return { entry: lastEntry, data: null };
@@ -547,7 +547,40 @@ export function installLeakGuard(target = typeof window !== 'undefined' ? window
   }
 }
 
-export async function bypassTest(signal = null) {
+// Enforcement upgrade (Cemong road-to-100 #4): after the labelled
+// clearnet baseline, declared provider hosts remain in the static
+// CSP allowlist. This lockdown injects a SECOND, stricter CSP
+// meta (browsers enforce the intersection of all policies):
+// connect-src drops every declared provider host, keeping only
+// self + Nym topology hosts + wss:. Baseline then needs a reload
+// — stated in the UI. Whether the browser enforces a dynamically
+// inserted meta policy is proven live by declaredHostProbe():
+// PASS only on a securitypolicyviolation for the declared host.
+export const LOCKDOWN_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self' https://validator.nymtech.net https://rpc.nymtech.net https://nym-frontdoor.vercel.app https://nym-frontdoor.global.ssl.fastly.net https://nymvpn-frontdoor.global.ssl.fastly.net https://cdn1.media-platform.net https://nymvpn.com https://edge1.streaming-gateway.com https://nym-statistics-api.nymtech.cc https://9.9.9.9 https://1.1.1.1 https://8.8.8.8 wss:",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+let lockdownApplied = false;
+export function isLockdownApplied() { return lockdownApplied; }
+export function applyClearnetLockdown(doc = typeof document !== 'undefined' ? document : null) {
+  if (!doc || lockdownApplied) return lockdownApplied;
+  const meta = doc.createElement('meta');
+  meta.httpEquiv = 'Content-Security-Policy';
+  meta.content = LOCKDOWN_CSP;
+  meta.id = 'csp-lockdown';
+  doc.head.appendChild(meta);
+  lockdownApplied = true;
+  emit({ kind: 'enforcement', flowId: null, route: 'clearnet', status: 'lockdown-applied', latencyMs: 0, at: new Date().toISOString(), detail: 'Stricter CSP injected: declared provider hosts removed from connect-src (intersection enforced by browser); clearnet baseline needs reload. Proof requires declared-host probe violation.' });
+  return true;
+}
+
+export async function bypassTest(signal = null, probeUrl = 'https://example.com/', kind = 'bypass-test') {
   // Deliberate direct clearnet fetch to an unapproved destination.
   // PASS ('blocked') only with browser evidence: a securitypolicyviolation
   // event for connect-src. A bare fetch rejection proves nothing (DNS,
@@ -555,12 +588,11 @@ export async function bypassTest(signal = null) {
   // 'failed-unproven', never as blocked.
   const started = Date.now();
   let violation = null;
-  const probeUrl = 'https://example.com/';
   const onViolation = (e) => {
     // Match blockedURI to this probe so a concurrent unrelated
     // violation cannot produce a false PASS.
     if (e.violatedDirective?.startsWith('connect-src')
-      && (e.blockedURI === probeUrl || e.blockedURI === 'https://example.com')) violation = e;
+      && (e.blockedURI === probeUrl || e.blockedURI === probeUrl.replace(/\/$/, ''))) violation = e;
   };
   window.addEventListener('securitypolicyviolation', onViolation);
   let outcome;
@@ -583,7 +615,7 @@ export async function bypassTest(signal = null) {
     window.removeEventListener('securitypolicyviolation', onViolation);
   }
   const entry = {
-    kind: 'bypass-test', flowId: null, route: 'clearnet',
+    kind, flowId: null, route: 'clearnet',
     status: outcome, latencyMs: Date.now() - started,
     at: new Date().toISOString(),
     detail: outcome === 'blocked'
@@ -596,4 +628,12 @@ export async function bypassTest(signal = null) {
   };
   emit(entry);
   return entry;
+}
+
+// Probe a DECLARED provider host directly. Before lockdown it is
+// reachable (detected, not blocked — disclosed). After lockdown
+// PASS ('blocked') requires the CSP violation event, same bar
+// as the unapproved-host bypass test.
+export function declaredHostProbe(signal = null) {
+  return bypassTest(signal, 'https://bsc-testnet-rpc.publicnode.com/', 'declared-host-probe');
 }

@@ -1,7 +1,8 @@
 // Routing Report: reproducible evidence artifact, mapped to the Nym rubric
 // (coverage 30% + routing report 25% + E2E 25% + BNB stack 20%).
 
-import { FLOWS, EXCEPTIONS } from './flows.js';
+import { FLOWS, EXCEPTIONS, getNetwork } from './flows.js';
+import { reliabilityStats } from './reliability.js';
 import { getLog } from './gateway.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 
@@ -85,26 +86,24 @@ export function buildReport() {
       id: 'bypass', label: 'Bypass test (CSP block proof)',
       status: bypass ? bypass.status : 'not run yet',
     }]),
-    ...flows.filter((f) => f.notConfigured).map((f) => ({
-      id: f.id, label: `${f.plain} (${f.id})`, status: 'not configured in v0',
-    })),
+
   ];
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.3.5',
+    version: '0.4.0',
     verifiedDefinition: 'Verified = at least one successful, response-validated shielded (mixnet) request for that flow in this session (F5: eth_getLogs response only, never its anchor). It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
     generatedAt: new Date().toISOString(),
-    network: 'BSC testnet (chain 97)',
+    network: `${getNetwork().label} (chain ${getNetwork().chainId})`,
     coverage: {
       declaredFlows: FLOWS.length,
       configuredFlows: configured.length,
       verifiedFlows: covered.length,
       shieldedOkFlows: covered.length,
       clearnetApplicationFlows: flowRuns.filter((e) => e.route === 'clearnet').length,
-      note: 'A flow counts as covered only after a successful mixnet request with routing evidence. F3 (LLM) is declared but not configured in v0 and is excluded from the configured denominator, stated openly.',
+      note: 'A flow counts as covered only after a successful mixnet request with routing evidence. All 5 declared flows are configured in v0.4.0 (F3 LLM via free keyless endpoint, shielded-only, public facts only); unverified flows stay pending above.',
     },
     flows,
     exceptions: EXCEPTIONS,
@@ -115,8 +114,10 @@ export function buildReport() {
       gateway: 'All application flows go through shieldedRequest() in src/gateway.js; undeclared flows are refused. Tunnel connect/recovery is single-flight with generation IDs: simultaneous failures trigger one rebuild, stale-generation failures cannot degrade a recovered tunnel, a timed-out route is marked degraded and recovers before the next shielded request, retries are bounded with jitter, and a shielded request is never silently sent over clearnet.',
       leakGuard: 'Detection layer (main thread only): direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation outside the gateway is logged as DETECTED (same-origin static/runtime assets are the declared X1 exception). Detection is not prevention. Leak Guard cannot see inside workers, including the SDK worker: a worker opening a wss: connection (allowed scheme for entry gateways) would not be detected by Leak Guard. CSP worker-src limits worker scripts to self/blob; no stronger worker claim is made.',
       csp: 'Prevention layer: CSP connect-src blocks direct https to unapproved destinations. wss: is allowed as a scheme because entry gateways are decentralized community nodes on arbitrary hostnames (forceTls set, plain ws: never used); CSP cannot stop a direct wss connection. Destination-based, not transport-aware.',
+      lockdown: 'Optional clearnet lockdown: a second stricter CSP meta removes declared provider hosts from connect-src after the baseline (browser enforces policy intersection; baseline then needs reload). Proof is a declared-host probe securitypolicyviolation, never assumed.',
       limits: 'No protection claimed against arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic. The Nym entry gateway sees the connecting IP; destinations see the exit IP and, unless separately encrypted, request content. On-chain activity remains public.',
     },
+    reliability: reliabilityStats(),
     recordedEvidence: RECORDED_EVIDENCE,
     observations: log,
   };
