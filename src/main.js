@@ -476,7 +476,7 @@ function renderRecorded() {
   const liveState = getTunnelState();
   $('recorded-evidence').innerHTML = `
     <p class="section-label" style="margin-top:0">Recorded evidence — recorded, not live</p>
-    <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p><p class="muted small mono">Recorded content SHA-256: ${escapeHtml(r.contentSha256 || 'n/a')}</p><p class="muted small">${escapeHtml(r.reliability || '')}</p>
+    <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p><p class="muted small mono">Recorded content SHA-256 (canonical JSON of label+capturedOn+runs+judge; recomputed in unit tests): ${escapeHtml(r.contentSha256 || 'n/a')}</p><p class="muted small">${escapeHtml(r.reliability || '')}</p>
     <ul class="recorded-list">${r.runs.map((x) => `<li>
       <strong>${escapeHtml(x.flowId)} ${escapeHtml(x.flow)}</strong> · ${escapeHtml(x.at)} · build ${escapeHtml(x.build)}<br>
       <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>

@@ -445,45 +445,106 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
 // DETECTED. Whether they were also BLOCKED depends on CSP, which the
 // bypass test observes from the fetch outcome itself.
 
-let guardInstalled = false;
+const guardInstalledOn = new WeakSet();
 
-export function installLeakGuard() {
-  if (guardInstalled || typeof window === 'undefined') return;
-  guardInstalled = true;
-  const origFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    const url = typeof input === 'string' ? input
-      : input instanceof URL ? input.href
-      : input?.url || '';
-    // Same-origin fetches are the declared X1 exception (static assets +
-    // shielded runtime parts). They carry no application data.
-    let sameOrigin = false;
-    try { sameOrigin = new URL(url, window.location.href).origin === window.location.origin; } catch { /* keep false */ }
-    if (!insideGateway && !sameOrigin) {
-      emit({
-        kind: 'bypass-attempt', flowId: null, route: 'clearnet',
-        status: 'detected', latencyMs: 0, at: new Date().toISOString(),
-        detail: `Direct fetch outside gateway: ${url} (declared host: ${isDeclaredUrl(url)})`,
-      });
-    }
-    return origFetch(input, init);
-  };
+function guardEmit(target, kindLabel, url) {
+  let sameOrigin = false;
+  try { sameOrigin = new URL(url, target.location.href).origin === target.location.origin; } catch { /* keep false */ }
+  if (insideGateway || sameOrigin) return;
+  emit({
+    kind: 'bypass-attempt', flowId: null, route: 'clearnet',
+    status: 'detected', latencyMs: 0, at: new Date().toISOString(),
+    detail: `Direct ${kindLabel} outside gateway: ${url} (declared host: ${isDeclaredUrl(url)}; detected by Leak Guard, main thread only)`,
+  });
+}
+
+// Main-thread detection only (Cemong F-04/F-05): fetch, XHR,
+// sendBeacon, WebSocket, EventSource and Worker creation are
+// wrapped/logged. Leak Guard cannot see inside workers — a
+// worker opening wss: (allowed scheme) is NOT detected here;
+// CSP worker-src limits worker scripts to self/blob. Same-origin
+// fetches are the declared X1 exception (static assets + runtime
+// parts, no application data).
+export function installLeakGuard(target = typeof window !== 'undefined' ? window : null) {
+  if (!target || guardInstalledOn.has(target)) return;
+  guardInstalledOn.add(target);
+  if (typeof target.fetch === 'function') {
+    const origFetch = target.fetch.bind(target);
+    target.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input
+        : input instanceof URL ? input.href
+        : input?.url || '';
+      guardEmit(target, 'fetch', url);
+      return origFetch(input, init);
+    };
+  }
+  if (target.XMLHttpRequest?.prototype) {
+    const proto = target.XMLHttpRequest.prototype;
+    const origOpen = proto.open;
+    const origSend = proto.send;
+    const urls = new WeakMap();
+    proto.open = function (method, url, ...rest) {
+      urls.set(this, String(url));
+      return origOpen.call(this, method, url, ...rest);
+    };
+    proto.send = function (...args) {
+      guardEmit(target, 'XMLHttpRequest', urls.get(this) || '');
+      return origSend.apply(this, args);
+    };
+  }
+  if (target.navigator?.sendBeacon) {
+    const origBeacon = target.navigator.sendBeacon.bind(target.navigator);
+    target.navigator.sendBeacon = (url, data) => {
+      guardEmit(target, 'sendBeacon', String(url));
+      return origBeacon(url, data);
+    };
+  }
   // CSP must allow wss: as a scheme (decentralized entry gateways), so a
   // direct main-thread WebSocket is detected here even though CSP cannot
   // block it. The SDK tunnel runs in a worker and is not affected.
-  const OrigWebSocket = window.WebSocket;
-  window.WebSocket = class extends OrigWebSocket {
-    constructor(url, protocols) {
-      if (!insideGateway) {
-        emit({
-          kind: 'bypass-attempt', flowId: null, route: 'clearnet',
-          status: 'detected', latencyMs: 0, at: new Date().toISOString(),
-          detail: `Direct WebSocket outside gateway: ${url} (detected; CSP allows wss: for entry gateways, so not blocked by CSP)`,
-        });
+  if (typeof target.WebSocket === 'function') {
+    const OrigWebSocket = target.WebSocket;
+    target.WebSocket = class extends OrigWebSocket {
+      constructor(url, protocols) {
+        if (!insideGateway) {
+          emit({
+            kind: 'bypass-attempt', flowId: null, route: 'clearnet',
+            status: 'detected', latencyMs: 0, at: new Date().toISOString(),
+            detail: `Direct WebSocket outside gateway: ${url} (detected; CSP allows wss: for entry gateways, so not blocked by CSP)`,
+          });
+        }
+        super(url, protocols);
       }
-      super(url, protocols);
-    }
-  };
+    };
+  }
+  if (typeof target.EventSource === 'function') {
+    const OrigEventSource = target.EventSource;
+    target.EventSource = class extends OrigEventSource {
+      constructor(url, init) {
+        guardEmit(target, 'EventSource', String(url));
+        super(url, init);
+      }
+    };
+  }
+  if (typeof target.Worker === 'function') {
+    const OrigWorker = target.Worker;
+    target.Worker = class extends OrigWorker {
+      constructor(url, options) {
+        // Blob/same-origin worker scripts are the SDK runtime
+        // (declared X2); log creation outside the gateway so a
+        // new worker is never invisible, without claiming we can
+        // see its traffic (we cannot — see disclosure).
+        if (!insideGateway) {
+          emit({
+            kind: 'bypass-attempt', flowId: null, route: 'clearnet',
+            status: 'detected', latencyMs: 0, at: new Date().toISOString(),
+            detail: `Worker created outside gateway: ${String(url).slice(0, 120)} (creation detected; traffic inside workers is not visible to Leak Guard)`,
+          });
+        }
+        super(url, options);
+      }
+    };
+  }
 }
 
 export async function bypassTest(signal = null) {

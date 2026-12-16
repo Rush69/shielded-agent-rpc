@@ -92,7 +92,8 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.3.4',
+    version: '0.3.5',
+    verifiedDefinition: 'Verified = at least one successful, response-validated shielded (mixnet) request for that flow in this session (F5: eth_getLogs response only, never its anchor). It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
     generatedAt: new Date().toISOString(),
@@ -112,7 +113,7 @@ export function buildReport() {
       : { status: 'not-run', detectedAttempts: bypassAttempts },
     enforcement: {
       gateway: 'All application flows go through shieldedRequest() in src/gateway.js; undeclared flows are refused. Tunnel connect/recovery is single-flight with generation IDs: simultaneous failures trigger one rebuild, stale-generation failures cannot degrade a recovered tunnel, a timed-out route is marked degraded and recovers before the next shielded request, retries are bounded with jitter, and a shielded request is never silently sent over clearnet.',
-      leakGuard: 'Detection layer: direct fetch/WebSocket outside the gateway is logged as DETECTED (same-origin static/runtime assets are the declared X1 exception). Detection is not prevention.',
+      leakGuard: 'Detection layer (main thread only): direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation outside the gateway is logged as DETECTED (same-origin static/runtime assets are the declared X1 exception). Detection is not prevention. Leak Guard cannot see inside workers, including the SDK worker: a worker opening a wss: connection (allowed scheme for entry gateways) would not be detected by Leak Guard. CSP worker-src limits worker scripts to self/blob; no stronger worker claim is made.',
       csp: 'Prevention layer: CSP connect-src blocks direct https to unapproved destinations. wss: is allowed as a scheme because entry gateways are decentralized community nodes on arbitrary hostnames (forceTls set, plain ws: never used); CSP cannot stop a direct wss connection. Destination-based, not transport-aware.',
       limits: 'No protection claimed against arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic. The Nym entry gateway sees the connecting IP; destinations see the exit IP and, unless separately encrypted, request content. On-chain activity remains public.',
     },

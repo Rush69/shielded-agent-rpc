@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
-import { shieldedRequest, getLog, withAttemptCap } from '../src/gateway.js';
+import { shieldedRequest, getLog, withAttemptCap, installLeakGuard } from '../src/gateway.js';
+import { createHash } from 'node:crypto';
 import { buildReport, proofFromLog } from '../src/report.js';
 import { judgeChecklist, entriesLatencyMs } from '../src/judge.js';
-import { RECORDED_EVIDENCE } from '../src/recorded.js';
+import { RECORDED_EVIDENCE, canonicalRecordedJson } from '../src/recorded.js';
 
 test('registry declares 5 flows, 4 configured, 2 exceptions', () => {
   assert.equal(FLOWS.length, 5);
@@ -527,10 +528,15 @@ test('judge checklist keeps failed/missing items pending, never PASS', () => {
 test('recorded checklist uses same template and cannot claim live PASS', () => {
   const check = judgeChecklist(RECORDED_EVIDENCE.judge);
   assert.equal(check.source, 'recorded');
-  assert.match(check.headline, /RECORDED JUDGE CHECKLIST \(not live\) PARTIAL/);
+  // Recorded 22:41 run passed all five; headline must still say
+  // not-live and never claim live verification.
+  assert.equal(check.verdict, 'PASS');
+  assert.equal(check.passed, 5);
+  assert.match(check.headline, /RECORDED JUDGE CHECKLIST \(not live\) PASS/);
+  assert.doesNotMatch(check.headline, /live this session/);
   assert.equal(check.items.find((i) => i.id === 'ip-diff').status, 'pass');
-  assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pending');
-  assert.equal(check.items.find((i) => i.id === 'bypass').status, 'pending');
+  assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pass');
+  assert.equal(check.items.find((i) => i.id === 'bypass').status, 'pass');
   assert.equal(entriesLatencyMs([{ latencyMs: 100 }, { latencyMs: 250 }]), 350);
   assert.equal(entriesLatencyMs([]), null);
 });
@@ -568,4 +574,42 @@ test('cancel during tunnel setup stops waiting immediately, sends nothing', asyn
   assert.equal(getTunnelState(), 'ready');
   const next = await shieldedRequest('F1', { tunnelSetup: setup });
   assert.equal(next.entry.status, 'ok');
+});
+
+test('recorded hash is canonical-JSON verifiable; verified definition explicit', () => {
+  const recomputed = createHash('sha256').update(canonicalRecordedJson()).digest('hex');
+  assert.equal(RECORDED_EVIDENCE.contentSha256, recomputed);
+  const report = buildReport();
+  assert.match(report.verifiedDefinition, /at least one successful, response-validated shielded/);
+  assert.match(report.verifiedDefinition, /does not mean every attempt/);
+  assert.match(report.enforcement.leakGuard, /cannot see inside workers/);
+  assert.match(report.enforcement.leakGuard, /XHR\/sendBeacon/);
+});
+
+test('Leak Guard wraps XHR, sendBeacon, EventSource, Worker (main thread)', () => {
+  class FakeXHR { open() {} send() { return 'sent'; } }
+  class FakeES { constructor(url) { this.url = url; } }
+  class FakeWorker { constructor(url) { this.url = url; } }
+  const target = {
+    location: { href: 'https://rush69.github.io/shielded-agent-rpc/', origin: 'https://rush69.github.io' },
+    fetch: async () => ({ ok: true }),
+    XMLHttpRequest: FakeXHR,
+    EventSource: FakeES,
+    Worker: FakeWorker,
+    navigator: { sendBeacon: () => true },
+  };
+  installLeakGuard(target);
+  const before = getLog().filter((e) => e.kind === 'bypass-attempt').length;
+  const xhr = new target.XMLHttpRequest();
+  xhr.open('GET', 'https://example.com/xhr');
+  xhr.send();
+  target.navigator.sendBeacon('https://example.com/beacon', 'x');
+  new target.EventSource('https://example.com/events');
+  new target.Worker('https://rush69.github.io/shielded-agent-rpc/assets/mix-runtime.js');
+  const details = getLog().filter((e) => e.kind === 'bypass-attempt').slice(before).map((e) => e.detail).join('\n');
+  assert.match(details, /Direct XMLHttpRequest outside gateway: https:\/\/example\.com\/xhr/);
+  assert.match(details, /Direct sendBeacon outside gateway/);
+  assert.match(details, /Direct EventSource outside gateway/);
+  assert.match(details, /Worker created outside gateway/);
+  assert.match(details, /traffic inside workers is not visible/);
 });

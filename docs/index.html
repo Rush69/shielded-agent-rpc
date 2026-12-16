@@ -55,7 +55,7 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-X-cn3G-N.js"></script>
+  <script type="module" crossorigin src="./assets/index-Ccx-jB04.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-c1DJ_Jad.css">
 </head>
 <body>
@@ -170,8 +170,9 @@
         <div class="count"><strong id="count-configured">4</strong><span>Configured</span></div>
         <div class="count"><strong id="count-verified">0</strong><span>Verified</span></div>
       </div>
-      <p class="muted">A flow counts as verified only after a successful mixnet
-      request. An unrun flow is not evidence of shielding. F3 (LLM) is declared
+      <p class="muted">Verified = at least one successful, response-validated
+      shielded request in this session (F5: eth_getLogs only). It does not mean
+      every attempt succeeded or the route is still healthy. An unrun flow is not evidence of shielding. F3 (LLM) is declared
       but not configured — excluded from the configured count openly, not hidden.</p>
       <div class="row">
         <button id="report-run" class="btn btn-primary">Run full report</button>
@@ -208,7 +209,7 @@
       <h3>Enforcement, honestly</h3>
       <ul>
         <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
-        <li><strong>Leak Guard:</strong> detects and logs direct fetch/WebSocket attempts outside the gateway. Detection is not prevention.</li>
+        <li><strong>Leak Guard:</strong> detects and logs direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation on the main thread outside the gateway. Detection is not prevention. It cannot see inside workers (including the SDK worker): a worker opening a <code>wss:</code> connection (allowed scheme) would not be detected by Leak Guard. CSP <code>worker-src</code> limits worker scripts to this origin/blob; no stronger worker claim is made.</li>
         <li><strong>CSP:</strong> declared destinations remain directly reachable
       clearnet (they are allowlisted for the labelled baseline); CSP blocks
       only undeclared destinations. A direct fetch to a declared provider

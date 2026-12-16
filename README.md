@@ -6,7 +6,8 @@ BNB Chain Privacy Hackathon — Nym track. Deadline 16 Jan 2027 06:59 WIB.
 Nym and makes the privacy tradeoff inspectable with a clearnet comparison
 and routing report.
 
-An AI agent that can act on BNB Chain without broadcasting who is asking.
+An AI agent that can read BNB Chain state without broadcasting who is asking.
+Read-only testnet: no signing, no transactions, F3 LLM not configured.
 
 ## What it is
 
@@ -33,15 +34,24 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
 
-A flow counts as covered only after a successful mixnet request. F3 is
-excluded from the configured denominator openly.
+Verified definition: a flow is verified only after at least one
+successful, response-validated shielded (mixnet) request in this
+session — F5 only on its `eth_getLogs` response, never its anchor.
+Verified does not mean every attempt succeeded, the route is still
+healthy, or every possible request is leak-free. F3 is excluded from
+the configured denominator openly.
 
 ## Enforcement, honestly
 
 - **Gateway:** all app flows go through `shieldedRequest()`; undeclared
   flows are refused by policy.
-- **Leak Guard:** detects and logs direct requests outside the gateway.
-  Detection is not prevention.
+- **Leak Guard:** detects and logs direct fetch / XHR / sendBeacon /
+  WebSocket / EventSource / Worker creation on the main thread outside
+  the gateway. Detection is not prevention. It cannot see inside
+  workers (including the SDK worker): a worker opening a `wss:`
+  connection (allowed scheme, see below) would not be detected by
+  Leak Guard. CSP `worker-src 'self' blob:` limits worker scripts to
+  this origin/blob; no stronger worker claim is made.
 - **CSP:** `connect-src` in `index.html` blocks direct https to
   unapproved destinations (bypass test proves it via
   `securitypolicyviolation`). Entry gateways are decentralized community
@@ -299,3 +309,5 @@ keys. Sample wallet is a public read-only address.
   their two requests on cancel, bypass test honours cancel,
   and the button gives immediate 'Cancelling…' feedback with a
   larger tap target.
+
+## Status v0.3.5 (16 Dec 2026) — Cemong reaudit fixes: recorded checklist test green (PASS 5/5, not live), recorded hash now canonical-JSON verifiable in tests, recorded judge data single-run (22:41) not mixed, README act→read, worker/wss disclosure, Leak Guard wraps XHR/sendBeacon/EventSource/Worker, verified definition explicit, old docs/assets chunks removed.
