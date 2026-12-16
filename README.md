@@ -133,3 +133,15 @@ keys. Sample wallet is a public read-only address.
   provider shape, F5 an array result. This exposes F5 honestly: BscScan
   V1 is deprecated and Etherscan V2 free tier excludes chain 97, so F5
   stays pending until a keyed/keyless explorer API exists.
+
+## Status v0.2.3 (16 Dec 2026)
+
+- F4 gets the tunnel-rebuild retry F1/F2/F5 already had: phone test
+  17:10 showed F1/F2 shielded ok, then all six IP-echo endpoints
+  timed out on the same tunnel (exit died mid-session). If the whole
+  F4 chain times out, the tunnel is rebuilt once and the first
+  endpoint retried; every attempt stays logged.
+- Per-attempt cap is now enforced by racing in the gateway, not by
+  AbortSignal alone: one mixFetch attempt ran 104.4s despite a 26s
+  signal cap (SDK ignores it). The cap also covers the body read,
+  and tunnel setup/rebuild no longer eats the attempt cap.

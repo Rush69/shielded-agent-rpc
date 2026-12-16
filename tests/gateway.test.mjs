@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
-import { shieldedRequest, getLog } from '../src/gateway.js';
+import { shieldedRequest, getLog, withAttemptCap } from '../src/gateway.js';
 import { buildReport, proofFromLog } from '../src/report.js';
 
 test('registry declares 5 flows, 4 configured, 2 exceptions', () => {
@@ -179,4 +179,42 @@ test('retry once after whole chain times out; invalid body never ok', async () =
     assert.equal(entry.status, 'invalid-response');
     assert.equal(data, null);
   } finally { globalThis.fetch = orig; }
+});
+
+test('F4 retry-on-timeout: whole chain times out, retry succeeds, all logged', async () => {
+  // Regression phone 2026-12-16 17:10: F1/F2 ok, then all six F4
+  // endpoints timed out on the same tunnel (exit died mid-session)
+  // and F4 was the only configured flow without a rebuild retry.
+  const f4 = FLOWS.find((f) => f.id === 'F4');
+  assert.equal(f4.retryOnceOnTimeout, true);
+  const orig = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls <= 6) throw new Error('operation timed out');
+    return { ok: true, status: 200, text: async () => '85.17.180.103\n' };
+  };
+  try {
+    const before = getLog().length;
+    const { entry, data } = await shieldedRequest('F4', { mode: 'clearnet' });
+    assert.equal(calls, 7);
+    assert.equal(entry.status, 'ok');
+    assert.match(entry.detail, /retry after timeout/);
+    assert.equal(extractIp(data), '85.17.180.103');
+    const added = getLog().slice(before);
+    assert.equal(added.filter((e) => e.status === 'failed').length, 6);
+  } finally { globalThis.fetch = orig; }
+});
+
+test('per-attempt cap bounds the wait even if the request ignores AbortSignal', async () => {
+  // Regression phone 2026-12-16: cloudflare attempt ran 104.4s
+  // despite a 26s AbortSignal cap (mixFetch ignores the signal).
+  const started = Date.now();
+  await assert.rejects(
+    () => withAttemptCap(new Promise(() => {}), 50),
+    /signal timed out after 0s \(per-attempt cap enforced in gateway\)/,
+  );
+  assert.ok(Date.now() - started < 1000);
+  // Fast work passes through untouched.
+  assert.equal(await withAttemptCap(Promise.resolve('ok'), 1000), 'ok');
 });

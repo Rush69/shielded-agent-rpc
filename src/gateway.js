@@ -59,6 +59,28 @@ export function getTunnelState() {
   return tunnelState;
 }
 
+// Per-attempt cap enforced by racing, not by AbortSignal alone:
+// phone 2026-12-16, a mixFetch attempt ran 104.4s despite a 26s
+// AbortSignal cap — the SDK does not reliably honour the signal, so
+// the cap must bound the gateway's wait itself. The underlying
+// tunnel request may still finish later; its result is discarded
+// and never counted. A tunnel rebuild (retry path) kills zombies.
+export function withAttemptCap(promise, capMs, signal) {
+  let timer;
+  const cap = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(
+      `signal timed out after ${Math.round(capMs / 1000)}s (per-attempt cap enforced in gateway)`)), capMs);
+  });
+  const racers = [promise, cap];
+  if (signal) {
+    racers.push(new Promise((_, reject) => {
+      if (signal.aborted) reject(new Error('aborted'));
+      else signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    }));
+  }
+  return Promise.race(racers).finally(() => clearTimeout(timer));
+}
+
 export async function ensureTunnel(onStage, { rebuild = false } = {}) {
   if (rebuild && tunnelState === 'ready') {
     // Exit flakiness: a dead exit/IPR fails every endpoint the same
@@ -167,28 +189,42 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
     if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
-    const started = Date.now();
-    const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 26000 : 10000);
-    const timeout = AbortSignal.timeout(capMs);
-    const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    // Tunnel setup/rebuild is infrastructure (logged X2) and must not
+    // eat the per-attempt cap — the cap starts when the request is
+    // actually sent. A setup failure still logs as a failed attempt.
+    let started = Date.now();
     let response;
+    let text;
     try {
       if (mode === 'shielded') {
         onStage?.('Routing through Nym mixnet');
         const ok = await ensureTunnel(onStage, { rebuild: plan[i].rebuild === true });
         if (!ok) throw new Error('Nym tunnel unavailable');
-        response = await mixFetchFn(ep.url, { method: flow.method, ...init, signal: attemptSignal });
-      } else {
-        onStage?.('Clearnet baseline (Leak Audit, labelled)');
-        // Gateway-initiated clearnet is declared + labelled, not a bypass.
-        // Mark it so Leak Guard does not log a false bypass attempt.
-        insideGateway = true;
-        try {
-          response = await fetch(ep.url, { method: flow.method, ...init, signal: attemptSignal });
-        } finally {
-          insideGateway = false;
-        }
       }
+      started = Date.now();
+      const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 26000 : 10000);
+      const timeout = AbortSignal.timeout(capMs);
+      const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const work = (async () => {
+        let r;
+        if (mode === 'shielded') {
+          r = await mixFetchFn(ep.url, { method: flow.method, ...init, signal: attemptSignal });
+        } else {
+          onStage?.('Clearnet baseline (Leak Audit, labelled)');
+          // Gateway-initiated clearnet is declared + labelled, not a bypass.
+          // Mark it so Leak Guard does not log a false bypass attempt.
+          insideGateway = true;
+          try {
+            r = await fetch(ep.url, { method: flow.method, ...init, signal: attemptSignal });
+          } finally {
+            insideGateway = false;
+          }
+        }
+        // Body read is inside the cap too: a response whose body
+        // stalls must not hang the attempt past the cap.
+        return { r, body: await r.text() };
+      })();
+      ({ r: response, body: text } = await withAttemptCap(work, capMs, signal));
     } catch (e) {
       const msg = String(e?.message || e);
       if (/timed out|timeout|abort/i.test(msg) && !signal?.aborted) sawTimeout = true;
@@ -202,12 +238,11 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       if (signal?.aborted) return { entry: lastEntry, data: null };
       if (i === plan.length - 1 && flow.retryOnceOnTimeout && sawTimeout && !retried) {
         retried = true;
-        plan.push({ ep: endpoints[0], label: ' (retry after timeout, fresh tunnel)', rebuild: mode === 'shielded' });
+        plan.push({ ep: endpoints[0], label: mode === 'shielded' ? ' (retry after timeout, fresh tunnel)' : ' (retry after timeout)', rebuild: mode === 'shielded' });
       }
       continue;
     }
 
-    const text = await response.text();
     let data = text;
     try { data = JSON.parse(text); } catch { /* keep text */ }
     const valid = !flow.validate || flow.validate(data);

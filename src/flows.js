@@ -85,6 +85,13 @@ export const FLOWS = [
       { host: 'www.cloudflare.com', url: 'https://www.cloudflare.com/cdn-cgi/trace' },
     ],
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
+    // Phone 2026-12-16 17:10: F1/F2 shielded ok on a tunnel, then all
+    // six F4 endpoints timed out on the same tunnel — exit died
+    // mid-session (or echo hosts blocked after earlier requests).
+    // Endpoint fallback cannot rescue a dead exit, so F4 gets the
+    // same medicine as F1/F2/F5: one retry of the first endpoint
+    // after a full tunnel rebuild if the whole chain times out.
+    retryOnceOnTimeout: true,
     method: 'GET',
     route: 'mixnet',
   },
