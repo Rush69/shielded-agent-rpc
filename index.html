@@ -61,7 +61,10 @@
   <div>
     <h1>Shielded Agent RPC</h1>
     <p class="tagline">BNB Chain agent traffic via Nym — privacy you can inspect.</p>
-    <p id="tunnel-pill" class="pill pill-idle" aria-live="polite">Tunnel idle · no request is using Nym</p>
+    <div class="status-strip" aria-live="polite">
+      <p id="tunnel-pill" class="pill pill-idle">Tunnel idle · no request is using Nym</p>
+      <p id="verified-badge" class="pill pill-badge">0 verified this session</p>
+    </div>
   </div>
 </header>
 
@@ -76,10 +79,13 @@
       then leaves through one gateway via the mixnet, and the wait is shown
       honestly, with no fake progress.</p>
       <div class="primary-row">
-        <button id="primary-send" class="btn btn-primary btn-hero">Send shielded request</button>
-        <span class="meta">Typically 5–10 seconds</span>
+        <button id="judge-demo" class="btn btn-primary btn-hero">▶ Judge demo — run full proof</button>
       </div>
-      <p class="meta">Runs Chain status (F1 BSC testnet RPC + F2 BNB price).</p>
+      <p class="meta">One tap, in order: your IP without Nym → chain status + BNB price through Nym → your IP through Nym. Verdict first, evidence below. First run downloads the shielded runtime (~18 MB); tunnel wait is shown honestly.</p>
+      <div class="primary-row">
+        <button id="primary-send" class="btn">Send shielded request</button>
+        <span class="meta">Chain status + BNB price only · typically 5–10s once connected</span>
+      </div>
       <p class="section-label">More tasks</p>
       <div class="mode-toggle" role="group" aria-label="Routing mode">
         <button id="mode-shielded" class="mode active" aria-pressed="true">Shielded (Nym)</button>
@@ -110,10 +116,10 @@
 
     <div class="card">
       <div class="log-head">
-        <h3>Flow log</h3>
+        <h3>Evidence log</h3>
         <button id="log-toggle" class="btn btn-ghost log-toggle hidden">View all</button>
       </div>
-      <ul id="flow-log" class="log"><li class="empty">No flows yet. Nothing has left this page.</li></ul>
+      <ul id="flow-log" class="log"><li class="empty">Nothing sent yet. Nothing has left this page.</li></ul>
     </div>
   </section>
 

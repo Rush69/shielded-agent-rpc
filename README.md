@@ -239,3 +239,15 @@ keys. Sample wallet is a public read-only address.
 - Bypass-denied proof stays a live check only: PASS requires
   a browser securitypolicyviolation (connect-src) event for
   the deliberate direct fetch; bare failure = failed-unproven.
+
+## Status v0.2.9 (16 Dec 2026)
+
+- Gemini UX audit implemented: 1-click Judge demo preset above the
+  fold (clearnet IP baseline → shielded chain status + BNB price →
+  shielded IP, verdict first, honest partial/fail), status strip with
+  verified-this-session badge, plain labels before flow codes
+  (Chain status check (F1) etc.), plain tunnel wait stages
+  (download → connect → send), failure banner recovery actions
+  (Retry shielded / See recorded evidence), proof verdict first.
+  Claims unchanged: verified only after live Nym success, recorded
+  evidence separate and labelled, no clearnet fallback.

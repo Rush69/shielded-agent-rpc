@@ -48,6 +48,7 @@ export function buildReport() {
     const lastShielded = shielded.at(-1) || null;
     return {
       id: f.id,
+      plain: f.plain,
       name: f.name,
       purpose: f.purpose,
       host: f.host,
@@ -78,20 +79,20 @@ export function buildReport() {
   // F3 not-configured. Never buried behind a green aggregate.
   const pending = [
     ...configured.filter((f) => !f.verified).map((f) => ({
-      id: f.id, label: `${f.id} ${f.name}`, status: f.lastStatus === 'not-run' ? 'not run yet' : `last shielded run: ${f.lastStatus}`,
+      id: f.id, label: `${f.plain} (${f.id})`, status: f.lastStatus === 'not-run' ? 'not run yet' : `last shielded run: ${f.lastStatus}`,
     })),
     ...(bypass?.status === 'blocked' ? [] : [{
       id: 'bypass', label: 'Bypass test (CSP block proof)',
       status: bypass ? bypass.status : 'not run yet',
     }]),
     ...flows.filter((f) => f.notConfigured).map((f) => ({
-      id: f.id, label: `${f.id} ${f.name}`, status: 'not configured in v0',
+      id: f.id, label: `${f.plain} (${f.id})`, status: 'not configured in v0',
     })),
   ];
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.2.8',
+    version: '0.2.9',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
     generatedAt: new Date().toISOString(),

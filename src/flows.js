@@ -13,6 +13,7 @@ export const LOG_RANGE_BLOCKS = 100;
 export const FLOWS = [
   {
     id: 'F1',
+    plain: 'Chain status check',
     name: 'BSC testnet RPC',
     // Phone 2026-12-16: F1 shielded timed out at the old 45s cap after a
     // ready tunnel (earlier run ok in 1.1s) — mixnet exit flakiness, not
@@ -39,6 +40,7 @@ export const FLOWS = [
   },
   {
     id: 'F2',
+    plain: 'BNB price',
     name: 'BNB price',
     // Fallback chain verified 2026-12-16 (200 + CORS): CoinGecko,
     // Coinbase spot, Kraken ticker. Binance public API rejected (451
@@ -60,6 +62,7 @@ export const FLOWS = [
   },
   {
     id: 'F3',
+    plain: 'Agent LLM call',
     name: 'Agent LLM call',
     purpose: 'Optional LLM enhancement. Baseline planner runs without it; no key is bundled, so v0 reports this flow honestly as not configured.',
     host: '(not configured)',
@@ -70,6 +73,7 @@ export const FLOWS = [
   },
   {
     id: 'F4',
+    plain: 'IP comparison',
     name: 'IP echo',
     // Verified 2026-12-16: echo reliability is exit-dependent. Phone test:
     // icanhazip/checkip/ipify all timed out shielded while F1/F2 shielded
@@ -118,6 +122,7 @@ export const FLOWS = [
     // bodies are logged invalid-response, never counted verified.
     // Two requests per run, both logged as F5: eth_blockNumber to
     // anchor the range, then eth_getLogs for [latest-100, latest].
+    plain: 'Event log query',
     name: 'BNB Chain Testnet event log query',
     purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks (a block range, not the latest 100 matching log entries) for WBNB testnet contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (3-endpoint public RPC fallback chain, every attempt logged)',
     host: 'bsc-testnet-rpc.publicnode.com (+ 2 fallbacks)',

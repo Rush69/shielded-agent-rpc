@@ -59,13 +59,28 @@ let bannerFlow = null;
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
+const plainLabel = (id) => {
+  const f = FLOWS.find((x) => x.id === id);
+  return f ? `${f.plain} (${f.id})` : (id || '');
+};
+// Plain tunnel stages for first read; technical detail stays in log.
+function plainStage(text) {
+  const t = String(text || '');
+  if (/Downloading shielded runtime/.test(t)) return 'Step 1 of 3 · Downloading the privacy runtime (first run only, ~18 MB)…';
+  if (/Initializing and connecting|Recovering Nym/.test(t)) return 'Step 2 of 3 · Connecting to the Nym privacy network — your request has not been sent yet.';
+  if (/Retrying Nym tunnel setup/.test(t)) return 'Connection hiccup — retrying automatically. Your request has not been sent yet.';
+  if (/Routing through Nym/.test(t)) return 'Step 3 of 3 · Sending through Nym — providers see a Nym exit, not you.';
+  if (/Bounded retry|Retrying via fallback/.test(t)) return 'That endpoint did not answer — trying the next declared one, still through Nym. No direct fallback.';
+  if (/Clearnet baseline/.test(t)) return 'Baseline step · Sending WITHOUT Nym, on purpose and labelled, so you can compare.';
+  return t;
+}
 function renderLog() {
   const entries = [...lastLog].reverse();
   const shown = logExpanded ? entries : entries.slice(0, 5);
   $('flow-log').innerHTML = shown.length ? shown.map((e) => {
     const cls = e.status === 'ok' || e.status === 'ready' || e.status === 'blocked' ? 'ok'
       : e.status === 'failed' || e.status === 'not-blocked' ? 'bad' : '';
-    const label = e.flowId || e.kind;
+    const label = e.flowId ? plainLabel(e.flowId) : (e.kind === 'infrastructure' ? 'Nym connection' : e.kind);
     return `<li><span class="${cls}">${escapeHtml(label)} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span> · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`;
   }).join('') : '<li class="empty">No flows yet. Nothing has left this page.</li>';
   const toggle = $('log-toggle');
@@ -84,9 +99,16 @@ function renderFailure(entry) {
       : attempt
         ? 'All declared fallback endpoints failed this run. No clearnet fallback was used. Retry the shielded request — recovery is single-flight and bounded.'
         : 'See the flow log and Routing Report for the full evidence.';
-    banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId || entry.kind)} ${escapeHtml(entry.route)} failed</strong>
+    banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId ? plainLabel(entry.flowId) : 'Nym connection')} failed</strong>
       · ${(entry.latencyMs / 1000).toFixed(1)}s<br>
-      <span class="mono">${escapeHtml(entry.detail || '')}</span><br>${retryNote}`;
+      Your shielded request was <strong>not sent directly</strong> — there is no clearnet fallback.<br>
+      <span class="mono">${escapeHtml(entry.detail || '')}</span><br>${retryNote}
+      <div class="row banner-actions">
+        <button id="banner-retry" class="btn btn-primary">Retry shielded</button>
+        <button id="banner-recorded" class="btn">See recorded evidence</button>
+      </div>`;
+    $('banner-retry').addEventListener('click', () => $('primary-send').click());
+    $('banner-recorded').addEventListener('click', () => document.querySelector('[data-tab="report"]').click());
     banner.classList.remove('hidden');
   } else if (entry.status === 'ok' && entry.flowId && entry.flowId === bannerFlow) {
     bannerFlow = null;
@@ -104,12 +126,22 @@ function renderProof() {
   $('proof-empty').classList.toggle('hidden', proof.hasProof || hasTaskResult);
   const summary = $('proof-summary');
   summary.classList.toggle('hidden', !proof.hasProof);
+  const badge = $('verified-badge');
+  if (badge) {
+    const n0 = proof.verifiedShieldedFlows;
+    badge.textContent = n0 ? `✓ ${n0} verified this session` : '0 verified this session';
+    badge.classList.toggle('pill-badge-ok', n0 > 0);
+  }
   if (proof.hasProof) {
     const n = proof.verifiedShieldedFlows;
+    const verdict = n > 0
+      ? `✓ Verified live: ${proof.verifiedFlowIds.map(plainLabel).join(', ')} went through Nym this session.`
+      : '✗ Nothing verified yet this session — failures below are shown, not hidden.';
     summary.innerHTML = `
-      <p class="proof-head">${n} shielded flow${n === 1 ? '' : 's'} verified${proof.verifiedFlowIds.length ? ` (${proof.verifiedFlowIds.join(', ')})` : ''}</p>
+      <p class="proof-head">${escapeHtml(verdict)}</p>
+      <p class="meta">${n} of 4 configured checks verified. Recorded past runs are separate, in the Report tab.</p>
       <ul class="proof-latest">${proof.latest.map((e) => `
-        <li><span class="${e.status === 'ok' ? 'ok' : e.status === 'failed' ? 'bad' : ''}">${escapeHtml(e.flowId)} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
+        <li><span class="${e.status === 'ok' ? 'ok' : e.status === 'failed' ? 'bad' : ''}">${escapeHtml(plainLabel(e.flowId))} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
         · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`).join('')}
       </ul>
       <p class="meta">Same evidence as the Flow log and Routing Report. Verified = a successful mixnet request this session; it does not prove every possible request is leak-free.</p>`;
@@ -132,7 +164,7 @@ function startWait(title, flowIds) {
   $('wait-title').textContent = title;
   $('wait-flows').innerHTML = flowIds.map((id) => {
     const f = FLOWS.find((x) => x.id === id);
-    return `<li id="wait-${id}">◌ ${id} ${f ? f.name : ''}</li>`;
+    return `<li id="wait-${id}">◌ ${f ? f.plain : id} <span class="ms">(${id})</span></li>`;
   }).join('');
   const started = Date.now();
   clearInterval(waitTimer);
@@ -142,7 +174,7 @@ function startWait(title, flowIds) {
   abort = new AbortController();
   return abort.signal;
 }
-function stage(text) { $('wait-stage').textContent = text; }
+function stage(text) { $('wait-stage').textContent = plainStage(text); }
 function flowDone(id, entries) {
   const li = $(`wait-${id}`);
   if (!li) return;
@@ -150,12 +182,12 @@ function flowDone(id, entries) {
   const ms = entries.reduce((a, e) => a + e.latencyMs, 0);
   li.classList.add('done');
   li.classList.toggle('failed', !ok);
-  li.innerHTML = `${ok ? '✓' : '✗'} ${id} <span class="ms">${(ms / 1000).toFixed(1)}s${ok ? '' : ' · failed, see banner below'}</span>`;
+  li.innerHTML = `${ok ? '✓' : '✗'} ${plainLabel(id)} <span class="ms">${(ms / 1000).toFixed(1)}s${ok ? '' : ' · failed, see banner below'}</span>`;
 }
 
 // One request at a time: disable competing actions while a run is active.
 function setBusy(busy) {
-  for (const id of ['primary-send', 'leak-run', 'report-run', 'bypass-run']) {
+  for (const id of ['primary-send', 'judge-demo', 'leak-run', 'report-run', 'bypass-run']) {
     const el = $(id);
     if (el) el.disabled = busy;
   }
@@ -179,7 +211,7 @@ async function runTask(task) {
   try {
     for (const flowId of task.flows) {
       if (signal.aborted) break;
-      stage(`Running ${flowId} ${mode === 'shielded' ? 'through Nym mixnet' : 'over clearnet'} — routing adds latency, this is expected.`);
+      stage(mode === 'shielded' ? `Step 3 of 3 · ${plainLabel(flowId)} through Nym — slower than direct, that is the privacy cost.` : `Baseline · ${plainLabel(flowId)} without Nym (labelled).`);
       const r = await runFlow(flowId, { mode, signal, onStage: stage });
       Object.assign(results, r);
       allEntries.push(...r.entries);
@@ -214,6 +246,50 @@ for (const task of TASKS) {
   btn.addEventListener('click', () => runTask(task));
   $('task-buttons').appendChild(btn);
 }
+
+
+// Judge demo preset: one tap, verdict-first sequence above the fold.
+// Clearnet IP (labelled baseline) -> shielded chain+price -> shielded
+// IP. Honest failure at any step: verdict says so, no clearnet
+// fallback for shielded steps, recorded evidence stays separate.
+$('judge-demo').addEventListener('click', async () => {
+  setMode('shielded');
+  setBusy(true);
+  const signal = startWait('Judge demo — full proof sequence', ['F4', 'F1', 'F2']);
+  const el = $('task-result');
+  el.classList.remove('hidden');
+  el.textContent = 'Running judge demo…';
+  try {
+    stage('Baseline step · Checking the IP providers see WITHOUT Nym (labelled clearnet).');
+    const clear = await runFlow('F4', { mode: 'clearnet', signal });
+    let block = null; let price = null;
+    for (const flowId of ['F1', 'F2']) {
+      if (signal.aborted) break;
+      stage(`Step 3 of 3 · ${plainLabel(flowId)} through Nym…`);
+      const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage });
+      if (flowId === 'F1') block = r.blockNumber;
+      if (flowId === 'F2') price = r.bnbUsd;
+      flowDone(flowId, r.entries);
+    }
+    stage('Step 3 of 3 · IP comparison (F4) through Nym…');
+    const shielded = signal.aborted ? { ip: null, entries: [] }
+      : await runFlow('F4', { mode: 'shielded', signal, onStage: stage });
+    flowDone('F4', shielded.entries?.length ? shielded.entries : clear.entries);
+    if (signal.aborted) {
+      el.textContent = 'Judge demo cancelled. Anything already inside the tunnel finishes and is discarded.';
+    } else if (clear.ip && shielded.ip && clear.ip !== shielded.ip && block != null) {
+      el.textContent = `✓ JUDGE DEMO PASS — providers saw ${shielded.ip} via Nym, not your ${clear.ip}. BSC testnet block ${block.toLocaleString()}${price != null ? `, BNB $${price}` : ''}, fetched through the mixnet. Evidence log + Report below.`;
+    } else if (block != null || shielded.ip) {
+      el.textContent = `◐ JUDGE DEMO PARTIAL — ${block != null ? `chain status verified via Nym (block ${block.toLocaleString()}). ` : ''}${!shielded.ip ? 'Shielded IP echo failed this run, so no source-IP proof. ' : ''}${clear.ip && shielded.ip && clear.ip === shielded.ip ? 'Same IP both paths — routing evidence failed. ' : ''}Failure is in the banner/log, not hidden. Retry shielded, or see recorded evidence in Report.`;
+    } else {
+      el.textContent = '✗ JUDGE DEMO FAILED this run — Nym route did not complete. Nothing was sent directly as a fallback. Retry shielded, or see recorded evidence (labelled, not live) in Report.';
+    }
+  } finally {
+    endWait();
+    setBusy(false);
+    renderProof();
+  }
+});
 
 // Leak Audit
 $('leak-run').addEventListener('click', async () => {
@@ -307,7 +383,7 @@ function renderReport() {
       : 'No runs this session.';
     return `<article class="flow-card">
       <div class="flow-head">
-        <h3>${f.id} · ${f.name}</h3>
+        <h3>${escapeHtml(f.plain || f.name)} <span class="meta">(${f.id} · ${escapeHtml(f.name)})</span></h3>
         <span class="flow-status ${st.cls}">${st.label}</span>
       </div>
       <dl class="flow-grid">
@@ -345,7 +421,7 @@ $('report-run').addEventListener('click', async () => {
   try {
     for (const flowId of ['F1', 'F2', 'F4', 'F5']) {
       if (signal.aborted) break;
-      stage(`Running ${flowId} through Nym mixnet…`);
+      stage(`Step 3 of 3 · ${plainLabel(flowId)} through Nym…`);
       const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage });
       flowDone(flowId, r.entries);
     }

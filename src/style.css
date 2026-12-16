@@ -255,3 +255,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .recorded-list li { padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .recorded-list li:last-child { border-bottom: none; }
 .recorded-list .mono { color: var(--muted); }
+
+/* v0.2.9 Gemini UX: status strip, judge demo, banner actions. */
+.status-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.status-strip .pill { margin: 0; }
+.pill-badge { font-weight: 600; }
+.pill-badge-ok { color: #04241A; background: var(--shield); border-color: var(--shield); font-weight: 700; }
+#judge-demo { width: 100%; min-height: 52px; }
+.banner-actions { margin-bottom: 2px; }
