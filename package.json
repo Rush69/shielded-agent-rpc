@@ -1,11 +1,11 @@
 {
   "name": "shielded-agent-rpc",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "build": "vite build",
+    "build": "vite build && node scripts/split-worker.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test": "node --test tests/gateway.test.mjs"
   },

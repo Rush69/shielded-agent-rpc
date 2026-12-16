@@ -17,18 +17,23 @@ export function buildReport() {
     const shielded = flowRuns.filter((e) => e.flowId === f.id && e.route === 'shielded');
     const clearnet = flowRuns.filter((e) => e.flowId === f.id && e.route === 'clearnet');
     const okShielded = shielded.filter((e) => e.status === 'ok');
+    const lastShielded = shielded.at(-1) || null;
     return {
       id: f.id,
       name: f.name,
+      purpose: f.purpose,
       host: f.host,
       declaredRoute: f.route,
       notConfigured: !!f.notConfigured,
+      verified: okShielded.length > 0,
       shieldedRuns: shielded.length,
       shieldedOk: okShielded.length,
       clearnetRuns: clearnet.length,
       medianShieldedMs: median(okShielded.map((e) => e.latencyMs)),
       medianClearnetMs: median(clearnet.filter((e) => e.status === 'ok').map((e) => e.latencyMs)),
-      lastStatus: shielded.at(-1)?.status ?? 'not-run',
+      lastStatus: lastShielded?.status ?? 'not-run',
+      lastShieldedMs: lastShielded?.latencyMs ?? null,
+      lastAt: lastShielded?.at ?? null,
     };
   });
   const configured = flows.filter((f) => !f.notConfigured);
@@ -38,12 +43,13 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.1.0',
+    version: '0.1.1',
     generatedAt: new Date().toISOString(),
     network: 'BSC testnet (chain 97)',
     coverage: {
       declaredFlows: FLOWS.length,
       configuredFlows: configured.length,
+      verifiedFlows: covered.length,
       shieldedOkFlows: covered.length,
       clearnetApplicationFlows: flowRuns.filter((e) => e.route === 'clearnet').length,
       note: 'A flow counts as covered only after a successful mixnet request with routing evidence. F3 (LLM) is declared but not configured in v0 and is excluded from the configured denominator, stated openly.',

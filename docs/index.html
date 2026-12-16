@@ -33,26 +33,34 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-BXSNTylD.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BSbhxM6m.css">
+  <script type="module" crossorigin src="./assets/index-4IsHJoYp.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dikvh0Pc.css">
 </head>
 <body>
 <header class="topbar">
   <div>
     <h1>Shielded Agent RPC</h1>
     <p class="tagline">BNB Chain agent traffic via Nym — privacy you can inspect.</p>
+    <p id="tunnel-pill" class="pill pill-idle" aria-live="polite">Tunnel idle · no request is using Nym</p>
   </div>
-  <span id="tunnel-pill" class="pill pill-idle">Tunnel: idle</span>
 </header>
 
 <main>
   <!-- Console -->
   <section id="tab-console" class="tab active">
-    <div class="card">
-      <h2>Agent console</h2>
-      <p class="muted">Every declared outbound flow leaves through one gateway.
-      In shielded mode that gateway routes via the Nym mixnet. Requests take
-      5–10s — that latency is the privacy tradeoff, shown honestly below.</p>
+    <div class="card hero">
+      <h2 class="hero-title">Private RPC for BNB Chain agents</h2>
+      <p class="path" aria-label="Request path">Agent <span aria-hidden="true">→</span> Nym mixnet <span aria-hidden="true">→</span> BNB Chain</p>
+      <p class="muted">How to start: send one shielded request. The first send
+      downloads the shielded runtime (~18 MB) and connects to Nym; after that,
+      every declared outbound flow leaves through one gateway via the mixnet.
+      The wait is the privacy tradeoff, shown honestly — no fake progress.</p>
+      <div class="primary-row">
+        <button id="primary-send" class="btn btn-primary btn-hero">Send shielded request</button>
+        <span class="muted">Typically 5–10 seconds</span>
+      </div>
+      <p class="muted small">Runs the Chain status task (F1 BSC testnet RPC + F2 BNB price).
+      Other tasks and the clearnet baseline are below.</p>
       <div class="mode-toggle" role="group" aria-label="Routing mode">
         <button id="mode-shielded" class="mode active">🛡 Shielded (Nym)</button>
         <button id="mode-clearnet" class="mode">Clearnet baseline</button>
@@ -102,9 +110,15 @@
   <section id="tab-report" class="tab">
     <div class="card">
       <h2>Routing Report</h2>
-      <p class="coverage"><span id="coverage-score">0/4</span> configured flows shielded</p>
-      <p class="muted">A flow counts only after a successful mixnet request.
-      F3 (LLM) is declared but not configured in v0 — excluded openly, not hidden.</p>
+      <p class="coverage"><span id="coverage-score">0/4</span> configured flows verified shielded</p>
+      <div class="count-row" aria-label="Flow counts">
+        <div class="count"><strong id="count-declared">5</strong><span>Declared</span></div>
+        <div class="count"><strong id="count-configured">4</strong><span>Configured</span></div>
+        <div class="count"><strong id="count-verified">0</strong><span>Verified</span></div>
+      </div>
+      <p class="muted">A flow counts as verified only after a successful mixnet
+      request. An unrun flow is not evidence of shielding. F3 (LLM) is declared
+      but not configured — excluded from the configured count openly, not hidden.</p>
       <div class="row">
         <button id="report-run" class="btn btn-primary">Run full report</button>
         <button id="report-export" class="btn">Export JSON</button>

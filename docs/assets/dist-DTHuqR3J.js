@@ -1,5 +1,5 @@
 function y(U,F){var Q=atob(U);return Q}function v(U,F,Q){var B=y(U),R=B.indexOf(`
-`,10)+1,V=B.substring(R)+"",l=new Blob([V],{type:"application/javascript"});return URL.createObjectURL(l)}function I(U,F,Q){var B;return function(V){return B=B||v(U),new Worker(B,V)}}var s=I(await (async()=>{const ps=await Promise.all(["worker-part1.txt","worker-part2.txt","worker-part3.txt","worker-part4.txt","worker-part5.txt","worker-part6.txt","worker-part7.txt"].map(x=>fetch(new URL("./"+x,import.meta.url)).then(r=>r.text())));return ps.join("")})());/**
+`,10)+1,V=B.substring(R)+"",l=new Blob([V],{type:"application/javascript"});return URL.createObjectURL(l)}function I(U,F,Q){var B;return function(V){return B=B||v(U),new Worker(B,V)}}var s=I((await (async()=>{const ps=await Promise.all(["worker-part1.txt","worker-part2.txt","worker-part3.txt","worker-part4.txt","worker-part5.txt","worker-part6.txt","worker-part7.txt"].map(x=>fetch(new URL("./"+x,import.meta.url)).then(r=>{if(!r.ok)throw new Error("shielded runtime part failed: "+x+" HTTP "+r.status);return r.text()})));return ps.join("")})()));/**
  * @license
  * Copyright 2019 Google LLC
  * SPDX-License-Identifier: Apache-2.0

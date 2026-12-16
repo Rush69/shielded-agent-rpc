@@ -16,6 +16,27 @@ let mixFetchFn = null;
 let tunnelState = 'idle'; // idle | connecting | ready | failed
 const log = [];
 const listeners = new Set();
+const tunnelListeners = new Set();
+
+// Plain-language tunnel status (Today review): always say whether the
+// next request will actually be shielded. Never imply protection that
+// is not in place yet.
+export const TUNNEL_COPY = {
+  idle: 'Tunnel idle · no request is using Nym',
+  connecting: 'Connecting to Nym · shielded request not sent yet',
+  ready: 'Nym route ready · next request will be shielded',
+  failed: 'Nym connection failed · request not shielded. Retry or choose clearnet',
+};
+
+export function onTunnelState(fn) {
+  tunnelListeners.add(fn);
+  return () => tunnelListeners.delete(fn);
+}
+
+function setTunnelState(next) {
+  tunnelState = next;
+  for (const fn of tunnelListeners) fn(next);
+}
 
 export function onLog(fn) {
   listeners.add(fn);
@@ -38,15 +59,20 @@ export function getTunnelState() {
 export async function ensureTunnel(onStage) {
   if (tunnelState === 'ready') return true;
   if (tunnelState === 'connecting') return false;
-  tunnelState = 'connecting';
+  setTunnelState('connecting');
   const started = Date.now();
   try {
-    onStage?.('Loading Nym tunnel (WASM worker)');
+    // Lazy-load: the ~18 MB shielded runtime (WASM worker) is downloaded
+    // only when a shielded request is actually sent, never on page load.
+    // Stages are real boundaries: dynamic import = download + module init;
+    // setupMixTunnel = worker init + topology + gateway connect (the SDK
+    // exposes no finer callbacks, so we do not invent sub-stages).
+    onStage?.('Downloading shielded runtime · ~18 MB (first shielded request only)');
     const mod = await import('@nymproject/mix-fetch');
-    onStage?.('Connecting to Nym mixnet — first setup can take ~30s');
+    onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
     await mod.setupMixTunnel();
     mixFetchFn = mod.mixFetch;
-    tunnelState = 'ready';
+    setTunnelState('ready');
     emit({
       kind: 'tunnel',
       flowId: 'X2',
@@ -58,7 +84,7 @@ export async function ensureTunnel(onStage) {
     });
     return true;
   } catch (e) {
-    tunnelState = 'failed';
+    setTunnelState('failed');
     emit({
       kind: 'tunnel',
       flowId: 'X2',
@@ -99,7 +125,14 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       response = await mixFetchFn(flow.url, { method: flow.method, ...init, signal });
     } else {
       onStage?.('Clearnet baseline (Leak Audit, labelled)');
-      response = await fetch(flow.url, { method: flow.method, ...init, signal });
+      // Gateway-initiated clearnet is declared + labelled, not a bypass.
+      // Mark it so Leak Guard does not log a false bypass attempt.
+      insideGateway = true;
+      try {
+        response = await fetch(flow.url, { method: flow.method, ...init, signal });
+      } finally {
+        insideGateway = false;
+      }
     }
   } catch (e) {
     const entry = {

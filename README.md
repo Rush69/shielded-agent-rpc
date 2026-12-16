@@ -56,16 +56,26 @@ excluded from the configured denominator openly.
 npm install
 npm run dev      # http://127.0.0.1:5173
 npm test         # unit tests: registry, gateway policy, report
-npm run build    # static dist/ (WASM tunnel inlined, ~18 MB chunk)
+npm run build    # static dist/; shielded runtime lazy-loaded on first
+                 # shielded request, worker blob split into 3 MB parts
+                 # by scripts/split-worker.mjs (GitHub push size limit)
 ```
 
 Testnet only. No wallet connection, no signing, no real funds, no private
 keys. Sample wallet is a public read-only address.
 
-## Status v0 (16 Dec 2026)
+## Status v0.1.1 (16 Dec 2026)
 
 - Kill-switch PASS in Node: mixFetch, BSC testnet RPC via mixnet, IP echo differs.
-- Unit tests 5/5. Production build succeeds. Preview serves HTTP 200.
+- Unit tests 7/7. Production build succeeds.
+- v0.1 UI (GPT + Today review): first screen "Private RPC for BNB Chain
+  agents" with Agent -> Nym mixnet -> BNB Chain path and one primary
+  "Send shielded request" CTA; Routing Report as mobile flow cards with
+  declared/configured/verified counts; plain-language tunnel status that
+  always says whether the next request will be shielded; shielded runtime
+  lazy-loaded only on first shielded request with honest stage labels.
 - **Needs browser verification:** tunnel setup in a real browser, CSP
   allowlist completeness for Nym bootstrap/gateway hosts, bypass test
-  actually blocked by CSP, mobile layout on Rico's phone.
+  actually blocked by CSP (securitypolicyviolation + external probe),
+  mobile layout on Rico's phone. GitHub Pages may still need enabling
+  (Settings -> Pages -> main + /docs).

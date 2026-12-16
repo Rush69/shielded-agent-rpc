@@ -35,3 +35,21 @@ test('report coverage excludes F3 openly', () => {
   assert.match(r.coverage.note, /not configured/);
   assert.match(r.enforcement.limits, /entry gateway/);
 });
+
+import { TUNNEL_COPY } from '../src/gateway.js';
+
+test('tunnel microcopy states shielding honestly per state', () => {
+  assert.equal(TUNNEL_COPY.idle, 'Tunnel idle · no request is using Nym');
+  assert.equal(TUNNEL_COPY.connecting, 'Connecting to Nym · shielded request not sent yet');
+  assert.equal(TUNNEL_COPY.ready, 'Nym route ready · next request will be shielded');
+  assert.equal(TUNNEL_COPY.failed, 'Nym connection failed · request not shielded. Retry or choose clearnet');
+});
+
+test('report counts declared/configured/verified separately', () => {
+  const r = buildReport();
+  assert.equal(r.coverage.declaredFlows, 5);
+  assert.equal(r.coverage.configuredFlows, 4);
+  assert.equal(r.coverage.verifiedFlows, 0);
+  assert.ok(r.flows.every((f) => f.verified === false));
+  assert.ok(r.flows.every((f) => 'lastShieldedMs' in f && 'purpose' in f));
+});
