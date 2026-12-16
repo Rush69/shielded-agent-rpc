@@ -43,7 +43,7 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.1.1',
+    version: '0.1.2',
     generatedAt: new Date().toISOString(),
     network: 'BSC testnet (chain 97)',
     coverage: {
@@ -61,8 +61,8 @@ export function buildReport() {
       : { status: 'not-run', detectedAttempts: bypassAttempts },
     enforcement: {
       gateway: 'All application flows go through shieldedRequest() in src/gateway.js; undeclared flows are refused.',
-      leakGuard: 'Detection layer: direct fetch outside the gateway is logged as DETECTED. Detection is not prevention.',
-      csp: 'Prevention layer in browser deployments: Content-Security-Policy connect-src allowlist in index.html. CSP is destination-based, not transport-aware.',
+      leakGuard: 'Detection layer: direct fetch/WebSocket outside the gateway is logged as DETECTED (same-origin static/runtime assets are the declared X1 exception). Detection is not prevention.',
+      csp: 'Prevention layer: CSP connect-src blocks direct https to unapproved destinations. wss: is allowed as a scheme because entry gateways are decentralized community nodes on arbitrary hostnames (forceTls set, plain ws: never used); CSP cannot stop a direct wss connection. Destination-based, not transport-aware.',
       limits: 'No protection claimed against arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic. The Nym entry gateway sees the connecting IP; destinations see the exit IP and, unless separately encrypted, request content. On-chain activity remains public.',
     },
     observations: log,

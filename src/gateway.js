@@ -13,6 +13,7 @@
 import { flowById, isDeclaredUrl } from './flows.js';
 
 let mixFetchFn = null;
+let insideGateway = false; // gateway-initiated fetches are declared, not bypass
 let tunnelState = 'idle'; // idle | connecting | ready | failed
 const log = [];
 const listeners = new Set();
@@ -68,9 +69,19 @@ export async function ensureTunnel(onStage) {
     // setupMixTunnel = worker init + topology + gateway connect (the SDK
     // exposes no finer callbacks, so we do not invent sub-stages).
     onStage?.('Downloading shielded runtime · ~18 MB (first shielded request only)');
-    const mod = await import('@nymproject/mix-fetch');
-    onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
-    await mod.setupMixTunnel();
+    // Runtime part fetches + SDK bootstrap are gateway-initiated declared
+    // infrastructure (X1/X2), not bypass attempts.
+    insideGateway = true;
+    let mod;
+    try {
+      mod = await import('@nymproject/mix-fetch');
+      onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
+      // forceTls: entry gateway is always wss:// (never plain ws://), which
+      // is what the CSP wss: scheme allowance is scoped to.
+      await mod.setupMixTunnel({ forceTls: true });
+    } finally {
+      insideGateway = false;
+    }
     mixFetchFn = mod.mixFetch;
     setTunnelState('ready');
     emit({
@@ -165,15 +176,20 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
 // bypass test observes from the fetch outcome itself.
 
 let guardInstalled = false;
-let insideGateway = false;
 
 export function installLeakGuard() {
   if (guardInstalled || typeof window === 'undefined') return;
   guardInstalled = true;
   const origFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
-    const url = typeof input === 'string' ? input : input?.url || '';
-    if (!insideGateway) {
+    const url = typeof input === 'string' ? input
+      : input instanceof URL ? input.href
+      : input?.url || '';
+    // Same-origin fetches are the declared X1 exception (static assets +
+    // shielded runtime parts). They carry no application data.
+    let sameOrigin = false;
+    try { sameOrigin = new URL(url, window.location.href).origin === window.location.origin; } catch { /* keep false */ }
+    if (!insideGateway && !sameOrigin) {
       emit({
         kind: 'bypass-attempt', flowId: null, route: 'clearnet',
         status: 'detected', latencyMs: 0, at: new Date().toISOString(),
@@ -182,26 +198,56 @@ export function installLeakGuard() {
     }
     return origFetch(input, init);
   };
+  // CSP must allow wss: as a scheme (decentralized entry gateways), so a
+  // direct main-thread WebSocket is detected here even though CSP cannot
+  // block it. The SDK tunnel runs in a worker and is not affected.
+  const OrigWebSocket = window.WebSocket;
+  window.WebSocket = class extends OrigWebSocket {
+    constructor(url, protocols) {
+      if (!insideGateway) {
+        emit({
+          kind: 'bypass-attempt', flowId: null, route: 'clearnet',
+          status: 'detected', latencyMs: 0, at: new Date().toISOString(),
+          detail: `Direct WebSocket outside gateway: ${url} (detected; CSP allows wss: for entry gateways, so not blocked by CSP)`,
+        });
+      }
+      super(url, protocols);
+    }
+  };
 }
 
 export async function bypassTest() {
   // Deliberate direct clearnet fetch to an unapproved destination.
-  // Expected: Leak Guard detects it; CSP blocks it (fetch rejects).
+  // PASS ('blocked') only with browser evidence: a securitypolicyviolation
+  // event for connect-src. A bare fetch rejection proves nothing (DNS,
+  // CORS, connectivity look the same), so that outcome is reported as
+  // 'failed-unproven', never as blocked.
   const started = Date.now();
+  let violation = null;
+  const onViolation = (e) => {
+    if (e.violatedDirective?.startsWith('connect-src')) violation = e;
+  };
+  window.addEventListener('securitypolicyviolation', onViolation);
   let outcome;
   try {
     await fetch('https://example.com/', { signal: AbortSignal.timeout(8000) });
     outcome = 'not-blocked';
   } catch {
-    outcome = 'blocked';
+    // Give the violation event a tick to arrive before classifying.
+    await new Promise((r) => setTimeout(r, 300));
+    outcome = violation ? 'blocked' : 'failed-unproven';
+  } finally {
+    window.removeEventListener('securitypolicyviolation', onViolation);
   }
   const entry = {
     kind: 'bypass-test', flowId: null, route: 'clearnet',
     status: outcome, latencyMs: Date.now() - started,
     at: new Date().toISOString(),
     detail: outcome === 'blocked'
-      ? 'Direct fetch to unapproved destination rejected (CSP connect-src). Detected by Leak Guard, blocked by CSP.'
-      : 'Direct fetch succeeded. Leak Guard detected it; CSP did not block it in this deployment.',
+      ? `Direct fetch to unapproved destination blocked by CSP (securitypolicyviolation: ${violation.violatedDirective}, blockedURI ${violation.blockedURI}). Detected by Leak Guard, blocked by CSP.`
+      : outcome === 'not-blocked'
+        ? 'Direct fetch succeeded. Leak Guard detected it; CSP did not block it in this deployment.'
+        : 'Direct fetch failed but no CSP violation event was observed, so a CSP block is not proven (could be DNS/CORS/connectivity).',
   };
   emit(entry);
   return entry;

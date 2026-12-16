@@ -7,12 +7,17 @@
 <meta name="description" content="An AI agent that can act on BNB Chain without broadcasting who is asking. All declared outbound flows route through the Nym mixnet, with an inspectable Routing Report." />
 <!--
   Content-Security-Policy: browser enforcement layer.
-  connect-src is an allowlist: this origin, the declared flow destinations
-  (reachable directly only for the labelled Leak Audit baseline), and Nym
-  infrastructure (topology + gateway websockets). A direct fetch to any
-  other destination is blocked by the browser — that is what the bypass
-  test proves. CSP is destination-based, not transport-aware; the Threat
-  Model tab states the limits plainly.
+  connect-src: this origin, the declared flow destinations (reachable
+  directly only for the labelled Leak Audit baseline), and Nym topology
+  hosts found in the SDK bundle (validator/frontdoor). Entry gateways are
+  decentralized community nodes on arbitrary hostnames (verified live:
+  wss://nym-exit.ro-19.lunardao.net:9001), so no hostname allowlist can
+  cover them — wss: is allowed as a scheme and forceTls is set in the
+  gateway so plain ws: is never used. A direct https fetch to any other
+  destination is blocked by the browser — that is what the bypass test
+  proves. Declared limit: CSP cannot stop a direct wss: connection;
+  Leak Guard detects main-thread WebSocket attempts. CSP is
+  destination-based, not transport-aware.
 -->
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
@@ -26,10 +31,11 @@
     https://api.ipify.org
     https://api-testnet.bscscan.com
     https://validator.nymtech.net
-    https://*.nymtech.net
-    wss://*.nymtech.net
-    https://*.nym.com
-    wss://*.nym.com;
+    https://rpc.nymtech.net
+    https://nym-frontdoor.vercel.app
+    https://nym-frontdoor.global.ssl.fastly.net
+    https://nym-statistics-api.nymtech.cc
+    wss:;
   base-uri 'self';
   form-action 'none'
 " />
@@ -146,13 +152,17 @@
       <h3>Enforcement, honestly</h3>
       <ul>
         <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
-        <li><strong>Leak Guard:</strong> detects and logs direct requests outside the gateway. Detection is not prevention.</li>
-        <li><strong>CSP:</strong> the browser blocks connections to unapproved destinations. Destination-based, not transport-aware.</li>
+        <li><strong>Leak Guard:</strong> detects and logs direct fetch/WebSocket attempts outside the gateway. Detection is not prevention.</li>
+        <li><strong>CSP:</strong> the browser blocks direct https connections to
+      unapproved destinations. Entry gateways are decentralized community
+      nodes on arbitrary hostnames, so <code>wss:</code> is allowed as a scheme
+      (TLS forced, plain <code>ws:</code> never used) — CSP cannot stop a direct
+      wss connection. Destination-based, not transport-aware.</li>
       </ul>
       <h3>Declared exceptions</h3>
       <ul>
         <li>Static assets for this page (clearnet, no application data).</li>
-        <li>Nym tunnel bootstrap: topology discovery + gateway connection.</li>
+        <li>Nym tunnel bootstrap: topology discovery (validator/frontdoor hosts) + wss gateway connection to a decentralized entry gateway.</li>
       </ul>
       <p class="muted">Testnet only. No wallet connection, no signing, no real funds.
       Sample wallet is a public read-only address.</p>

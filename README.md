@@ -42,9 +42,13 @@ excluded from the configured denominator openly.
   flows are refused by policy.
 - **Leak Guard:** detects and logs direct requests outside the gateway.
   Detection is not prevention.
-- **CSP:** `connect-src` allowlist in `index.html` — the browser blocks
-  connections to unapproved destinations. Destination-based, not
-  transport-aware. The bypass test proves the block live.
+- **CSP:** `connect-src` in `index.html` blocks direct https to
+  unapproved destinations (bypass test proves it via
+  `securitypolicyviolation`). Entry gateways are decentralized community
+  nodes on arbitrary hostnames (verified: `wss://nym-exit.ro-19.lunardao.net:9001`),
+  so `wss:` is allowed as a scheme with `forceTls` set — CSP cannot stop
+  a direct wss connection; Leak Guard detects main-thread attempts.
+  Destination-based, not transport-aware.
 - No protection claimed against arbitrary malicious code, extensions,
   compromised runtimes, or OS traffic. Entry gateway sees the connecting
   IP; destinations see the exit IP and request content unless separately
@@ -64,7 +68,16 @@ npm run build    # static dist/; shielded runtime lazy-loaded on first
 Testnet only. No wallet connection, no signing, no real funds, no private
 keys. Sample wallet is a public read-only address.
 
-## Status v0.1.1 (16 Dec 2026)
+## Status v0.1.2 (16 Dec 2026)
+
+- Phone test v0.1.1 FAIL diagnosed: CSP hostname allowlist
+  (`*.nymtech.net`/`*.nym.com`) blocked the decentralized entry gateway
+  (arbitrary community hostname) and Nym frontdoor topology hosts.
+  Fixed: frontdoor/validator hosts added, `wss:` scheme allowed +
+  `forceTls: true`, Leak Guard same-origin/URL-object false positives
+  removed (runtime part fetches), WebSocket detection added, bypass
+  PASS now requires a `securitypolicyviolation` event.
+- Awaiting phone retest of tunnel in real browser.
 
 - Kill-switch PASS in Node: mixFetch, BSC testnet RPC via mixnet, IP echo differs.
 - Unit tests 7/7. Production build succeeds.
