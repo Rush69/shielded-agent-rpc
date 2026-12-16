@@ -21,10 +21,14 @@ test('declared URL check matches flow hosts only', () => {
 
 test('F4 declares fallback chain, extractIp only accepts real IPs', () => {
   const f4 = FLOWS.find((f) => f.id === 'F4');
-  assert.equal(f4.endpoints.length, 3);
+  assert.equal(f4.endpoints.length, 6);
   assert.equal(f4.url, f4.endpoints[0].url);
+  assert.equal(f4.attemptTimeoutMs.shielded, 26000);
   assert.equal(extractIp('85.17.180.103\n'), '85.17.180.103');
   assert.equal(extractIp({ ip: '85.17.180.103' }), '85.17.180.103');
+  assert.equal(extractIp({ origin: '85.17.180.103, 10.0.0.1' }), '85.17.180.103');
+  assert.equal(extractIp({ ipString: '85.17.180.103' }), '85.17.180.103');
+  assert.equal(extractIp('fl=1\nh=www.cloudflare.com\nip=85.17.180.103\nts=1'), '85.17.180.103');
   assert.equal(extractIp('<!DOCTYPE html>Just a moment...'), null);
   assert.equal(extractIp('999.1.1.1'), null);
   assert.equal(extractIp(null), null);

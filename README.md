@@ -28,7 +28,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 | F1 | BSC testnet RPC (chain 97) | mixnet |
 | F2 | BNB price (CoinGecko) | mixnet |
 | F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
-| F4 | IP echo (icanhazip.com, fallbacks checkip.amazonaws.com / api.ipify.org) | mixnet (+ labelled clearnet baseline in Leak Audit) |
+| F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
 | F5 | BscScan testnet lookup | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
@@ -67,6 +67,24 @@ npm run build    # static dist/; shielded runtime lazy-loaded on first
 
 Testnet only. No wallet connection, no signing, no real funds, no private
 keys. Sample wallet is a public read-only address.
+
+## Status v0.2.0 (16 Dec 2026)
+
+- Today design system: exact color tokens, hero 30px / body 15px /
+  metadata 12px / mono evidence, Console request -> proof -> log
+  hierarchy (hero 2 sentences, active-request card, flow log latest 5 +
+  View all), one primary yellow action per screen, tab bar icon+text
+  with safe-area, honest empty states, failure banner above Proof so an
+  F4 timeout mid-retry is never buried.
+- F4 phone failure investigated: all 3 echo endpoints timed out shielded
+  on phone (45s/24s/24s) while F1/F2 shielded worked. Node retest,
+  3 tunnels: 14 echo hosts OK in batch 1; parallel requests queue inside
+  the SDK and starve later attempts; sequential app-order requests to
+  6 endpoints all OK in ~5-7s. Conclusion: exit-dependent, not
+  plain-text handling. F4 chain expanded to 6 endpoints (added
+  httpbin.org/ip, jsonip.com, Cloudflare trace; all CORS-verified),
+  per-attempt shielded cap 45s -> 26s so fallback is reached sooner,
+  extractIp parses {origin}/{ipString}/trace. Awaiting phone retest.
 
 ## Status v0.1.3 (16 Dec 2026)
 

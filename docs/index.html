@@ -31,6 +31,9 @@
     https://icanhazip.com
     https://checkip.amazonaws.com
     https://api.ipify.org
+    https://httpbin.org
+    https://jsonip.com
+    https://www.cloudflare.com
     https://api-testnet.bscscan.com
     https://validator.nymtech.net
     https://rpc.nymtech.net
@@ -41,8 +44,8 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-Co_Ro2uC.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Dikvh0Pc.css">
+  <script type="module" crossorigin src="./assets/index-DMM7c-UH.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DcIlJ2fG.css">
 </head>
 <body>
 <header class="topbar">
@@ -54,40 +57,53 @@
 </header>
 
 <main>
-  <!-- Console -->
+  <!-- Console: request, then proof, then log -->
   <section id="tab-console" class="tab active">
     <div class="card hero">
       <h2 class="hero-title">Private RPC for BNB Chain agents</h2>
       <p class="path" aria-label="Request path">Agent <span aria-hidden="true">→</span> Nym mixnet <span aria-hidden="true">→</span> BNB Chain</p>
-      <p class="muted">How to start: send one shielded request. The first send
-      downloads the shielded runtime (~18 MB) and connects to Nym; after that,
-      every declared outbound flow leaves through one gateway via the mixnet.
-      The wait is the privacy tradeoff, shown honestly — no fake progress.</p>
+      <p class="hero-copy">Send one shielded request — the first send downloads
+      the shielded runtime (~18 MB) and connects to Nym. Every declared flow
+      then leaves through one gateway via the mixnet, and the wait is shown
+      honestly, with no fake progress.</p>
       <div class="primary-row">
         <button id="primary-send" class="btn btn-primary btn-hero">Send shielded request</button>
-        <span class="muted">Typically 5–10 seconds</span>
+        <span class="meta">Typically 5–10 seconds</span>
       </div>
-      <p class="muted small">Runs the Chain status task (F1 BSC testnet RPC + F2 BNB price).
-      Other tasks and the clearnet baseline are below.</p>
+      <p class="meta">Runs Chain status (F1 BSC testnet RPC + F2 BNB price).</p>
+      <p class="section-label">More tasks</p>
       <div class="mode-toggle" role="group" aria-label="Routing mode">
-        <button id="mode-shielded" class="mode active">🛡 Shielded (Nym)</button>
-        <button id="mode-clearnet" class="mode">Clearnet baseline</button>
+        <button id="mode-shielded" class="mode active" aria-pressed="true">Shielded (Nym)</button>
+        <button id="mode-clearnet" class="mode" aria-pressed="false">Clearnet baseline</button>
       </div>
       <div id="task-buttons" class="task-buttons"></div>
-      <div id="wait-state" class="wait hidden" aria-live="polite">
-        <div class="wait-head">
-          <strong id="wait-title">Shielded request in progress</strong>
-          <span id="wait-elapsed">0.0s</span>
-        </div>
-        <p id="wait-stage" class="muted">Starting…</p>
-        <ul id="wait-flows" class="flow-checklist"></ul>
-        <button id="wait-cancel" class="btn btn-ghost">Cancel</button>
-      </div>
-      <div id="task-result" class="result hidden"></div>
     </div>
+
+    <div id="wait-state" class="card wait hidden" aria-live="polite">
+      <div class="wait-head">
+        <strong id="wait-title">Shielded request in progress</strong>
+        <span id="wait-elapsed">0.0s</span>
+      </div>
+      <p id="wait-stage">Starting…</p>
+      <ul id="wait-flows" class="flow-checklist"></ul>
+      <button id="wait-cancel" class="btn btn-ghost">Cancel</button>
+    </div>
+
+    <div id="failure-banner" class="failure-banner hidden" role="alert"></div>
+
+    <div id="proof-card" class="card proof">
+      <p class="section-label" style="margin-top:0">Proof</p>
+      <p id="proof-empty" class="empty-state">No proof yet. Send a shielded
+      request and the result — including any failure — appears here.</p>
+      <p id="task-result" class="result hidden"></p>
+    </div>
+
     <div class="card">
-      <h3>Flow log</h3>
-      <ul id="flow-log" class="log"><li class="muted">No flows yet. Run a task.</li></ul>
+      <div class="log-head">
+        <h3>Flow log</h3>
+        <button id="log-toggle" class="btn btn-ghost log-toggle hidden">View all</button>
+      </div>
+      <ul id="flow-log" class="log"><li class="empty">No flows yet. Nothing has left this page.</li></ul>
     </div>
   </section>
 
@@ -101,16 +117,16 @@
       <div class="compare">
         <div class="compare-col leak">
           <h3>Clearnet</h3>
-          <p class="big" id="leak-clearnet-ip">—</p>
-          <p class="muted" id="leak-clearnet-meta">Providers see your real IP, timing, and query pattern.</p>
+          <p class="big" id="leak-clearnet-ip">Not run</p>
+          <p class="muted small" id="leak-clearnet-meta">Providers see your real IP, timing, and query pattern.</p>
         </div>
         <div class="compare-col shielded">
           <h3>Shielded via Nym</h3>
-          <p class="big" id="leak-shielded-ip">—</p>
-          <p class="muted" id="leak-shielded-meta">Providers see a Nym exit IP. Query content is still visible to the destination unless separately encrypted.</p>
+          <p class="big" id="leak-shielded-ip">Not run</p>
+          <p class="muted small" id="leak-shielded-meta">Providers see a Nym exit IP. Query content is still visible to the destination unless separately encrypted.</p>
         </div>
       </div>
-      <p id="leak-verdict" class="verdict"></p>
+      <p id="leak-verdict" class="verdict muted">No comparison yet — an unrun test is not evidence. Run it to see both source IPs.</p>
     </div>
   </section>
 
@@ -140,6 +156,12 @@
   <section id="tab-threat" class="tab">
     <div class="card">
       <h2>Threat model</h2>
+      <div class="boundary" aria-label="Privacy boundaries summary">
+        <div><span>Source IP masking</span><strong class="yes">Protected</strong></div>
+        <div><span>Cross-provider linkability</span><strong class="yes">Reduced</strong></div>
+        <div><span>On-chain transaction privacy</span><strong class="no">Not protected</strong></div>
+        <div><span>Request content confidentiality</span><strong class="no">Not provided</strong></div>
+      </div>
       <h3>What this protects</h3>
       <ul>
         <li>Network metadata: your IP, timing, and query pattern as seen by RPC / price / explorer providers.</li>
@@ -174,10 +196,22 @@
 </main>
 
 <nav class="tabbar" aria-label="Main">
-  <button data-tab="console" class="active">Console</button>
-  <button data-tab="leak">Leak Audit</button>
-  <button data-tab="report">Report</button>
-  <button data-tab="threat">Threat Model</button>
+  <button data-tab="console" class="active" aria-current="page">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-5-6-5"/><path d="M12 19h8"/></svg>
+    <span>Console</span>
+  </button>
+  <button data-tab="leak">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+    <span>Leak Audit</span>
+  </button>
+  <button data-tab="report">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-6M13 17V7M18 17v-9"/></svg>
+    <span>Report</span>
+  </button>
+  <button data-tab="threat">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/></svg>
+    <span>Threat Model</span>
+  </button>
 </nav>
 
 </body>

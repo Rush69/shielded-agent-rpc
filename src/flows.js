@@ -35,20 +35,27 @@ export const FLOWS = [
   {
     id: 'F4',
     name: 'IP echo',
-    // Verified 2026-12-16: api.ipify.org timed out 4/4 through one mixnet
-    // exit (SDK "operation timed out" at ~24s, tunnel then died) while
-    // working in 0.8s through another. Echo reliability is exit-dependent,
-    // so F4 declares a fallback chain; every attempt is logged. All three
-    // endpoints were verified through the mixnet and send CORS * for the
-    // labelled clearnet baseline.
-    purpose: 'Source-IP evidence: what the destination sees (fallback chain: exit-dependent echo reliability, every attempt logged)',
-    host: 'icanhazip.com (+ checkip.amazonaws.com, api.ipify.org fallbacks)',
+    // Verified 2026-12-16: echo reliability is exit-dependent. Phone test:
+    // icanhazip/checkip/ipify all timed out shielded while F1/F2 shielded
+    // worked. Node retest (3 tunnels): sequential app-order requests to
+    // all six endpoints below succeeded in ~5-7s each; parallel requests
+    // queue inside the SDK and starve later attempts, so attempts stay
+    // sequential. Every attempt is logged. All six send CORS headers for
+    // the labelled clearnet baseline. Per-attempt cap 26s shielded: the
+    // SDK's own operation timeout is ~24s, and one phone attempt hung to
+    // the old 45s cap — a tighter cap reaches the fallback sooner.
+    purpose: 'Source-IP evidence: what the destination sees (6-endpoint fallback chain: exit-dependent echo reliability, every attempt logged)',
+    host: 'icanhazip.com (+ 5 fallbacks)',
     url: 'https://icanhazip.com/',
     endpoints: [
       { host: 'icanhazip.com', url: 'https://icanhazip.com/' },
       { host: 'checkip.amazonaws.com', url: 'https://checkip.amazonaws.com/' },
       { host: 'api.ipify.org', url: 'https://api.ipify.org?format=json' },
+      { host: 'httpbin.org', url: 'https://httpbin.org/ip' },
+      { host: 'jsonip.com', url: 'https://jsonip.com/' },
+      { host: 'www.cloudflare.com', url: 'https://www.cloudflare.com/cdn-cgi/trace' },
     ],
+    attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
     method: 'GET',
     route: 'mixnet',
   },
@@ -96,11 +103,19 @@ export function isDeclaredUrl(url) {
   }
 }
 
-// IP echo endpoints answer plain text ("1.2.3.4\n") or JSON ({ip}).
+// IP echo endpoints answer plain text ("1.2.3.4\n"), JSON ({ip},
+// {origin}, {ipString}), or Cloudflare trace ("ip=1.2.3.4" line).
 // Return the IP only if it actually parses as one — never echo back
 // arbitrary response text (e.g. a CDN challenge page) as an "IP".
 export function extractIp(data) {
-  const candidate = typeof data === 'string' ? data.trim() : data?.ip;
+  let candidate = null;
+  if (typeof data === 'string') {
+    const trace = /^ip=(.+)$/m.exec(data);
+    candidate = (trace ? trace[1] : data).trim();
+  } else if (data && typeof data === 'object') {
+    candidate = data.ip ?? data.origin ?? data.ipString ?? null;
+    if (typeof candidate === 'string') candidate = candidate.split(',')[0].trim();
+  }
   if (typeof candidate !== 'string') return null;
   const v4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(candidate)
     && candidate.split('.').every((o) => Number(o) <= 255);

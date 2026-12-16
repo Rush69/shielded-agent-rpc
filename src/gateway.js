@@ -137,7 +137,8 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     const attemptLabel = endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '';
     if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
     const started = Date.now();
-    const timeout = AbortSignal.timeout(mode === 'shielded' ? 45000 : 10000);
+    const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 45000 : 10000);
+    const timeout = AbortSignal.timeout(capMs);
     const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response;
     try {

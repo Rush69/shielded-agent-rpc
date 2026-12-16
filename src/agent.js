@@ -52,7 +52,10 @@ export async function runFlow(flowId, opts) {
       return { llm: null, entries: [r.entry] };
     }
     case 'F4': {
-      const r = await shieldedRequest('F4', opts);
+      const r = await shieldedRequest('F4', {
+        ...opts,
+        init: { headers: { accept: 'application/json, text/plain, */*' } },
+      });
       return { ip: extractIp(r.data), entries: [r.entry] };
     }
     case 'F5': {
