@@ -245,3 +245,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Recorded evidence: historical, dashed border so it never reads as live. */
+.recorded-box {
+  border: 1px dashed var(--muted); border-radius: var(--radius);
+  background: rgba(157, 176, 193, .05); padding: 12px 14px; margin: 12px 0;
+}
+.recorded-list { margin: 8px 0; padding-left: 18px; font-size: 14px; line-height: 1.55; }
+.recorded-list li { padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.recorded-list li:last-child { border-bottom: none; }
+.recorded-list .mono { color: var(--muted); }

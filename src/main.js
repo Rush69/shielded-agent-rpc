@@ -2,6 +2,7 @@ import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS } from './flows.js';
 import { installLeakGuard, bypassTest, onLog, getTunnelState, onTunnelState, TUNNEL_COPY } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog } from './report.js';
+import { RECORDED_EVIDENCE } from './recorded.js';
 
 installLeakGuard();
 
@@ -258,6 +259,31 @@ function flowStatus(f) {
 // no horizontal overflow at 390px.
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
 
+function renderRecorded() {
+  const r = RECORDED_EVIDENCE;
+  const liveState = getTunnelState();
+  $('recorded-evidence').innerHTML = `
+    <p class="section-label" style="margin-top:0">Recorded evidence — recorded, not live</p>
+    <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p>
+    <ul class="recorded-list">${r.runs.map((x) => `<li>
+      <strong>${escapeHtml(x.flowId)} ${escapeHtml(x.flow)}</strong> · ${escapeHtml(x.at)} · build ${escapeHtml(x.build)}<br>
+      <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>
+      ${escapeHtml(x.result)}</li>`).join('')}
+    </ul>
+    <p class="muted small"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
+    If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
+    <p class="muted small"><strong>Bypass denied:</strong> ${escapeHtml(r.bypass.detail)}</p>
+    <div class="row">
+      <button id="recorded-live-retry" class="btn">Live retry (shielded F1+F2)</button>
+      <button id="recorded-bypass" class="btn">Run bypass test</button>
+    </div>`;
+  $('recorded-live-retry').addEventListener('click', () => {
+    document.querySelector('[data-tab="console"]').click();
+    $('primary-send').click();
+  });
+  $('recorded-bypass').addEventListener('click', () => $('bypass-run').click());
+}
+
 function renderReport() {
   const r = buildReport();
   const n = r.coverage.verifiedFlows;
@@ -272,6 +298,7 @@ function renderReport() {
   pending.innerHTML = r.pending.length ? `
     <p class="section-label" style="margin-top:0">Pending — not yet evidence</p>
     <ul class="pending-list">${r.pending.map((p) => `<li><strong>${escapeHtml(p.label)}</strong> · ${escapeHtml(p.status)}</li>`).join('')}</ul>` : '';
+  renderRecorded();
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);
     const obs = f.lastObserved;

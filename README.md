@@ -225,3 +225,17 @@ keys. Sample wallet is a public read-only address.
   compiled into the WASM. Declared infrastructure exception,
   same class as before — no application data goes to these
   hosts, only topology discovery.
+
+## Status v0.2.8 (16 Dec 2026)
+
+- Recorded evidence panel (Today review): genuine successful
+  phone captures from 2026-12-16 (F1 block 148,774,487 + F2
+  $431.48 at 14:55 v0.1.2; F4 SOURCE IP CHANGED at 15:21
+  v0.2.0, IPs redacted; F1+F2 verified at 17:05 v0.2.2) shown
+  in the Routing Report labelled "Recorded, not live" with
+  timestamp/build/flow/route/latency. Recorded runs never
+  count toward session verified coverage; current live tunnel
+  state/failure is shown separately, with a live-retry button.
+- Bypass-denied proof stays a live check only: PASS requires
+  a browser securitypolicyviolation (connect-src) event for
+  the deliberate direct fetch; bare failure = failed-unproven.

@@ -389,3 +389,21 @@ test('rebuild uses fresh WASM module instance per setup attempt', async () => {
   assert.ok(instances.every((i) => i.setups === 1));
   assert.equal(getTunnelState(), 'ready');
 });
+
+
+import { RECORDED_EVIDENCE } from '../src/recorded.js';
+
+test('recorded evidence is labelled not-live, redacted, never counted verified', () => {
+  assert.equal(RECORDED_EVIDENCE.label, 'Recorded, not live');
+  assert.ok(RECORDED_EVIDENCE.runs.length >= 3);
+  for (const run of RECORDED_EVIDENCE.runs) {
+    assert.ok(run.at && run.build && run.flowId && run.route && run.latency && run.result);
+    // No full IPv4 anywhere in recorded evidence (redacted).
+    assert.ok(!/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(JSON.stringify(run)), run.flowId);
+  }
+  assert.ok(RECORDED_EVIDENCE.runs.some((r) => r.flowId === 'F4' && /SOURCE IP CHANGED/.test(r.result)));
+  // Exported separately; session coverage stays 0 without live runs.
+  const report = buildReport();
+  assert.equal(report.recordedEvidence.label, 'Recorded, not live');
+  assert.equal(report.bypassCheck.status === 'blocked', false);
+});

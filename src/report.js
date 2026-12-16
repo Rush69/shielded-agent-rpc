@@ -3,6 +3,7 @@
 
 import { FLOWS, EXCEPTIONS } from './flows.js';
 import { getLog } from './gateway.js';
+import { RECORDED_EVIDENCE } from './recorded.js';
 
 function median(nums) {
   if (!nums.length) return null;
@@ -90,7 +91,7 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.2.7',
+    version: '0.2.8',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
     generatedAt: new Date().toISOString(),
@@ -114,6 +115,7 @@ export function buildReport() {
       csp: 'Prevention layer: CSP connect-src blocks direct https to unapproved destinations. wss: is allowed as a scheme because entry gateways are decentralized community nodes on arbitrary hostnames (forceTls set, plain ws: never used); CSP cannot stop a direct wss connection. Destination-based, not transport-aware.',
       limits: 'No protection claimed against arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic. The Nym entry gateway sees the connecting IP; destinations see the exit IP and, unless separately encrypted, request content. On-chain activity remains public.',
     },
+    recordedEvidence: RECORDED_EVIDENCE,
     observations: log,
   };
 }
