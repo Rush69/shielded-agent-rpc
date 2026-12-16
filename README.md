@@ -202,3 +202,26 @@ keys. Sample wallet is a public read-only address.
   HTTP-cached. A failed setup instance is discarded, never
   reused; disconnect of the old instance is best-effort and
   capped at 5s so a dead exit cannot hang recovery.
+
+## Status v0.2.7 (16 Dec 2026)
+
+- Bootstrap CSP fix (phone evidence: repeated "failed to resolve
+  a query to nym API: REST request error sending request" +
+  60s setup timeouts, while other sessions connected fine).
+  Root cause found in the SDK WASM strings: the client rotates
+  across SEVEN hardcoded Nym API/frontdoor hosts
+  (validator.nymtech.net, nym-frontdoor.vercel.app,
+  nym-frontdoor.global.ssl.fastly.net,
+  nymvpn-frontdoor.global.ssl.fastly.net,
+  cdn1.media-platform.net, nymvpn.com,
+  edge1.streaming-gateway.com) — our CSP allowlisted only
+  three, so bootstrap failed whenever rotation picked a
+  blocked host. All seven verified live with CORS `*` on
+  16 Dec; CSP now allowlists all seven plus the SDK's DoH
+  endpoints (9.9.9.9 / 1.1.1.1 / 8.8.8.8). No SDK option
+  exists to configure API/topology endpoints
+  (SetupMixTunnelOpts has preferredGateway/preferredIpr/
+  dohEndpoints/connectTimeoutMs only); the host list is
+  compiled into the WASM. Declared infrastructure exception,
+  same class as before — no application data goes to these
+  hosts, only topology discovery.
