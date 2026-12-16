@@ -126,48 +126,64 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     return { entry, data: null };
   }
 
-  const started = Date.now();
-  let response;
-  try {
-    if (mode === 'shielded') {
-      onStage?.('Routing through Nym mixnet');
-      const ok = await ensureTunnel(onStage);
-      if (!ok) throw new Error('Nym tunnel unavailable');
-      response = await mixFetchFn(flow.url, { method: flow.method, ...init, signal });
-    } else {
-      onStage?.('Clearnet baseline (Leak Audit, labelled)');
-      // Gateway-initiated clearnet is declared + labelled, not a bypass.
-      // Mark it so Leak Guard does not log a false bypass attempt.
-      insideGateway = true;
-      try {
-        response = await fetch(flow.url, { method: flow.method, ...init, signal });
-      } finally {
-        insideGateway = false;
+  // Declared fallback chain (F4): try each endpoint once, log every
+  // attempt. Per-attempt cap is honest: the mixnet SDK has its own
+  // ~24s operation timeout, so a longer app cap cannot rescue a stuck
+  // exit — falling through to the next declared endpoint can.
+  const endpoints = flow.endpoints ?? [{ host: flow.host, url: flow.url }];
+  let lastEntry = null;
+  for (let i = 0; i < endpoints.length; i++) {
+    const ep = endpoints[i];
+    const attemptLabel = endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '';
+    if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
+    const started = Date.now();
+    const timeout = AbortSignal.timeout(mode === 'shielded' ? 45000 : 10000);
+    const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let response;
+    try {
+      if (mode === 'shielded') {
+        onStage?.('Routing through Nym mixnet');
+        const ok = await ensureTunnel(onStage);
+        if (!ok) throw new Error('Nym tunnel unavailable');
+        response = await mixFetchFn(ep.url, { method: flow.method, ...init, signal: attemptSignal });
+      } else {
+        onStage?.('Clearnet baseline (Leak Audit, labelled)');
+        // Gateway-initiated clearnet is declared + labelled, not a bypass.
+        // Mark it so Leak Guard does not log a false bypass attempt.
+        insideGateway = true;
+        try {
+          response = await fetch(ep.url, { method: flow.method, ...init, signal: attemptSignal });
+        } finally {
+          insideGateway = false;
+        }
       }
+    } catch (e) {
+      lastEntry = {
+        kind: 'flow', flowId, route: mode,
+        status: signal?.aborted ? 'cancelled' : 'failed',
+        latencyMs: Date.now() - started, at: new Date().toISOString(),
+        detail: `${ep.host}${attemptLabel}: ${String(e?.message || e)}`,
+      };
+      emit(lastEntry);
+      if (signal?.aborted) return { entry: lastEntry, data: null };
+      continue;
     }
-  } catch (e) {
-    const entry = {
-      kind: 'flow', flowId, route: mode,
-      status: signal?.aborted ? 'cancelled' : 'failed',
-      latencyMs: Date.now() - started, at: new Date().toISOString(),
-      detail: String(e?.message || e),
-    };
-    emit(entry);
-    return { entry, data: null };
-  }
 
-  const text = await response.text();
-  let data = text;
-  try { data = JSON.parse(text); } catch { /* keep text */ }
-  const entry = {
-    kind: 'flow', flowId, route: mode,
-    status: response.ok ? 'ok' : `http-${response.status}`,
-    httpStatus: response.status,
-    latencyMs: Date.now() - started, at: new Date().toISOString(),
-    detail: flow.host,
-  };
-  emit(entry);
-  return { entry, data };
+    const text = await response.text();
+    let data = text;
+    try { data = JSON.parse(text); } catch { /* keep text */ }
+    lastEntry = {
+      kind: 'flow', flowId, route: mode,
+      status: response.ok ? 'ok' : `http-${response.status}`,
+      httpStatus: response.status,
+      latencyMs: Date.now() - started, at: new Date().toISOString(),
+      detail: `${ep.host}${attemptLabel}`,
+    };
+    emit(lastEntry);
+    if (response.ok) return { entry: lastEntry, data };
+    // HTTP error from one echo endpoint (e.g. CDN challenge): try next.
+  }
+  return { entry: lastEntry, data: null };
 }
 
 // --- Leak Guard: detection layer -------------------------------------------

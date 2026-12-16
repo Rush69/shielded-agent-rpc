@@ -28,7 +28,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 | F1 | BSC testnet RPC (chain 97) | mixnet |
 | F2 | BNB price (CoinGecko) | mixnet |
 | F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
-| F4 | IP echo | mixnet (+ labelled clearnet baseline in Leak Audit) |
+| F4 | IP echo (icanhazip.com, fallbacks checkip.amazonaws.com / api.ipify.org) | mixnet (+ labelled clearnet baseline in Leak Audit) |
 | F5 | BscScan testnet lookup | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
@@ -67,6 +67,17 @@ npm run build    # static dist/; shielded runtime lazy-loaded on first
 
 Testnet only. No wallet connection, no signing, no real funds, no private
 keys. Sample wallet is a public read-only address.
+
+## Status v0.1.3 (16 Dec 2026)
+
+- Phone retest: tunnel ready, F1/F2 shielded OK in real browser.
+  F4 (api.ipify.org) timed out 24-36s shielded. Reproduced in Node:
+  ipify timed out 4/4 through one mixnet exit (SDK ~24s operation
+  timeout, tunnel then ExitSilent) but answered in 0.8s through
+  another; icanhazip/checkip/ifconfig/ipinfo all answered. Echo
+  reliability is exit-dependent, so F4 now declares a fallback chain
+  (icanhazip.com -> checkip.amazonaws.com -> api.ipify.org), tries each
+  once, logs every attempt. Awaiting phone retest of Leak Audit.
 
 ## Status v0.1.2 (16 Dec 2026)
 

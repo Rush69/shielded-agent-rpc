@@ -2,7 +2,7 @@
 // dependency; when it is not configured the method label says so.
 
 import { shieldedRequest } from './gateway.js';
-import { SAMPLE_WALLET } from './flows.js';
+import { SAMPLE_WALLET, extractIp } from './flows.js';
 
 export const TASKS = [
   {
@@ -53,7 +53,7 @@ export async function runFlow(flowId, opts) {
     }
     case 'F4': {
       const r = await shieldedRequest('F4', opts);
-      return { ip: r.data?.ip ?? null, entries: [r.entry] };
+      return { ip: extractIp(r.data), entries: [r.entry] };
     }
     case 'F5': {
       const r = await shieldedRequest('F5', opts);

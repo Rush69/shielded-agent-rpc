@@ -43,7 +43,7 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.1.2',
+    version: '0.1.3',
     generatedAt: new Date().toISOString(),
     network: 'BSC testnet (chain 97)',
     coverage: {

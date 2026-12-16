@@ -35,9 +35,20 @@ export const FLOWS = [
   {
     id: 'F4',
     name: 'IP echo',
-    purpose: 'Source-IP evidence: what the destination sees',
-    host: 'api.ipify.org',
-    url: 'https://api.ipify.org?format=json',
+    // Verified 2026-12-16: api.ipify.org timed out 4/4 through one mixnet
+    // exit (SDK "operation timed out" at ~24s, tunnel then died) while
+    // working in 0.8s through another. Echo reliability is exit-dependent,
+    // so F4 declares a fallback chain; every attempt is logged. All three
+    // endpoints were verified through the mixnet and send CORS * for the
+    // labelled clearnet baseline.
+    purpose: 'Source-IP evidence: what the destination sees (fallback chain: exit-dependent echo reliability, every attempt logged)',
+    host: 'icanhazip.com (+ checkip.amazonaws.com, api.ipify.org fallbacks)',
+    url: 'https://icanhazip.com/',
+    endpoints: [
+      { host: 'icanhazip.com', url: 'https://icanhazip.com/' },
+      { host: 'checkip.amazonaws.com', url: 'https://checkip.amazonaws.com/' },
+      { host: 'api.ipify.org', url: 'https://api.ipify.org?format=json' },
+    ],
     method: 'GET',
     route: 'mixnet',
   },
@@ -76,8 +87,23 @@ export function flowById(id) {
 export function isDeclaredUrl(url) {
   try {
     const u = new URL(url);
-    return FLOWS.some((f) => f.url && new URL(f.url).host === u.host);
+    return FLOWS.some((f) => {
+      const urls = [f.url, ...(f.endpoints?.map((e) => e.url) ?? [])].filter(Boolean);
+      return urls.some((x) => new URL(x).host === u.host);
+    });
   } catch {
     return false;
   }
+}
+
+// IP echo endpoints answer plain text ("1.2.3.4\n") or JSON ({ip}).
+// Return the IP only if it actually parses as one — never echo back
+// arbitrary response text (e.g. a CDN challenge page) as an "IP".
+export function extractIp(data) {
+  const candidate = typeof data === 'string' ? data.trim() : data?.ip;
+  if (typeof candidate !== 'string') return null;
+  const v4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(candidate)
+    && candidate.split('.').every((o) => Number(o) <= 255);
+  const v6 = /^[0-9a-fA-F:]+$/.test(candidate) && candidate.includes(':');
+  return v4 || v6 ? candidate : null;
 }

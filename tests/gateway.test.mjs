@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOWS, EXCEPTIONS, isDeclaredUrl } from '../src/flows.js';
+import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
 import { shieldedRequest, getLog } from '../src/gateway.js';
 import { buildReport } from '../src/report.js';
 
@@ -13,8 +13,21 @@ test('registry declares 5 flows, 4 configured, 2 exceptions', () => {
 
 test('declared URL check matches flow hosts only', () => {
   assert.equal(isDeclaredUrl('https://api.ipify.org?format=json'), true);
+  assert.equal(isDeclaredUrl('https://icanhazip.com/'), true);
+  assert.equal(isDeclaredUrl('https://checkip.amazonaws.com/'), true);
   assert.equal(isDeclaredUrl('https://example.com/'), false);
   assert.equal(isDeclaredUrl('not a url'), false);
+});
+
+test('F4 declares fallback chain, extractIp only accepts real IPs', () => {
+  const f4 = FLOWS.find((f) => f.id === 'F4');
+  assert.equal(f4.endpoints.length, 3);
+  assert.equal(f4.url, f4.endpoints[0].url);
+  assert.equal(extractIp('85.17.180.103\n'), '85.17.180.103');
+  assert.equal(extractIp({ ip: '85.17.180.103' }), '85.17.180.103');
+  assert.equal(extractIp('<!DOCTYPE html>Just a moment...'), null);
+  assert.equal(extractIp('999.1.1.1'), null);
+  assert.equal(extractIp(null), null);
 });
 
 test('undeclared flow is refused by policy', async () => {
