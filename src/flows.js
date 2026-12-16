@@ -23,12 +23,13 @@ export const FLOWS = [
     // attempts, every attempt logged, per-attempt cap 26s shielded (SDK
     // operation timeout ~24s; a 45s cap only delays the fallback), plus
     // one retry of the first endpoint if the whole chain times out.
-    purpose: 'Chain state: block number, balance, contract reads (chain 97; 3-endpoint public RPC fallback chain across providers/ports, every attempt logged)',
-    host: 'data-seed-prebsc-1-s1.bnbchain.org:8545 (+ 2 fallbacks)',
-    url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
+    purpose: 'Chain state: block number, balance, contract reads (chain 97; 4-endpoint public RPC fallback chain, publicnode first, across providers/ports, every attempt logged)',
+    host: 'bsc-testnet-rpc.publicnode.com (+ 3 fallbacks)',
+    url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [
-      { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
       { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
+      { host: 'bsc-testnet.bnbchain.org', url: 'https://bsc-testnet.bnbchain.org' },
+      { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
       { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
     ],
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
@@ -120,15 +121,21 @@ export const FLOWS = [
     // endpoints answer JSON-RPC -32005 "limit exceeded" for
     // eth_getLogs — they stay declared fallbacks and their error
     // bodies are logged invalid-response, never counted verified.
+    // Phone 2026-12-16 20:55: clearnet baseline Failed to fetch on
+    // every endpoint fast, although CSP allowlisted all hosts and
+    // CORS * verified from VM — so the chain gained a 443 bnbchain
+    // host (no :8545) and the gateway retries once after a transient
+    // network error, not only after a timeout.
     // Two requests per run, both logged as F5: eth_blockNumber to
     // anchor the range, then eth_getLogs for [latest-100, latest].
     plain: 'Event log query',
     name: 'BNB Chain Testnet event log query',
-    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks (a block range, not the latest 100 matching log entries) for WBNB testnet contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (3-endpoint public RPC fallback chain, every attempt logged)',
-    host: 'bsc-testnet-rpc.publicnode.com (+ 2 fallbacks)',
+    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks (a block range, not the latest 100 matching log entries) for WBNB testnet contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (4-endpoint public RPC fallback chain, publicnode first — the only keyless endpoint verified serving eth_getLogs — plus a 443 bnbchain host, every attempt logged)',
+    host: 'bsc-testnet-rpc.publicnode.com (+ 3 fallbacks)',
     url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [
       { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
+      { host: 'bsc-testnet.bnbchain.org', url: 'https://bsc-testnet.bnbchain.org' },
       { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
       { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
     ],

@@ -304,6 +304,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   }
   let lastEntry = null;
   let sawTimeout = false;
+  let sawNetworkError = false;
   let retried = false;
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
@@ -318,7 +319,16 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
         emit(lastEntry);
         return { entry: lastEntry, data: null };
       }
-    } else if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
+    } else if (i > 0) {
+      onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
+      if (plan[i].pauseMs) {
+        try { await sleep(plan[i].pauseMs, signal); } catch {
+          lastEntry = { kind: 'flow', flowId, route: mode, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause`, evidence };
+          emit(lastEntry);
+          return { entry: lastEntry, data: null };
+        }
+      }
+    }
     // Tunnel setup/rebuild is infrastructure (logged X2) and must not
     // eat the per-attempt cap — the cap starts when the request is
     // actually sent. A setup failure still logs as a failed attempt.
@@ -364,6 +374,11 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       const msg = String(e?.message || e);
       const timedOut = /timed out|timeout|abort/i.test(msg) && !signal?.aborted;
       if (timedOut) sawTimeout = true;
+      // Phone 2026-12-16: clearnet baseline died 'Failed to fetch'
+      // on every RPC endpoint in <1s despite CSP+CORS verified —
+      // a transient network/reset failure, not a timeout. It gets
+      // the same one bounded retry of the first endpoint.
+      if (/failed to fetch|network ?error|load failed/i.test(msg)) sawNetworkError = true;
       const stale = mode === 'shielded' && isStaleGeneration(attemptGeneration, tunnelGeneration);
       if (timedOut && mode === 'shielded') markTunnelDegraded(attemptGeneration);
       lastEntry = {
@@ -375,9 +390,10 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       };
       emit(lastEntry);
       if (signal?.aborted) return { entry: lastEntry, data: null };
-      if (i === plan.length - 1 && flow.retryOnceOnTimeout && sawTimeout && !retried) {
+      if (i === plan.length - 1 && flow.retryOnceOnTimeout && (sawTimeout || sawNetworkError) && !retried) {
         retried = true;
-        plan.push({ ep: endpoints[0], label: mode === 'shielded' ? ' (retry after timeout, fresh tunnel)' : ' (retry after timeout)', rebuild: mode === 'shielded', forGeneration: attemptGeneration });
+        const why = sawTimeout ? 'timeout' : 'network error';
+        plan.push({ ep: endpoints[0], label: mode === 'shielded' ? ` (retry after ${why}, fresh tunnel)` : ` (retry after ${why})`, rebuild: mode === 'shielded', forGeneration: attemptGeneration, pauseMs: mode === 'clearnet' ? 800 : 0 });
       }
       continue;
     }

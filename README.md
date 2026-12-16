@@ -25,7 +25,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 
 | ID | Flow | Route |
 |----|------|-------|
-| F1 | BSC testnet RPC (chain 97; 3-endpoint fallback: bnbchain s1, publicnode, bnbchain s2) | mixnet |
+| F1 | BSC testnet RPC (chain 97; 4-endpoint fallback: publicnode, bsc-testnet.bnbchain.org, bnbchain s1, s2) | mixnet |
 | F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
 | F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
@@ -263,6 +263,16 @@ keys. Sample wallet is a public read-only address.
   runtime is already cached, and retry always arms a fresh gateway
   (tunnel rebuild on a fresh runtime instance, consumed once).
   Claims unchanged: verified only after live Nym success.
+
+## Status v0.3.2 (16 Dec 2026)
+
+- F5 clearnet baseline fix: phone Judge demo died 'Failed to
+  fetch' on every RPC endpoint although CSP allowlisted them and
+  CORS * verified from VM. Chain is now publicnode first (only
+  keyless endpoint verified serving eth_getLogs) + 443
+  bsc-testnet.bnbchain.org (no :8545) + s1/s2, CSP updated, and
+  the gateway retries the first endpoint once after a transient
+  network error, not only after a timeout.
 
 ## Status v0.3.1 (16 Dec 2026)
 

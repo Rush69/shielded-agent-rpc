@@ -110,9 +110,16 @@ import { extractBnbUsd } from '../src/flows.js';
 
 test('F1/F2/F5 declare fallback chains, 26s cap, retry-on-timeout, validate', () => {
   const byId = Object.fromEntries(FLOWS.map((f) => [f.id, f]));
-  assert.equal(byId.F1.endpoints.length, 3);
+  assert.equal(byId.F1.endpoints.length, 4);
   assert.equal(byId.F2.endpoints.length, 3);
-  assert.equal(byId.F5.endpoints.length, 3);
+  assert.equal(byId.F5.endpoints.length, 4);
+  // Publicnode first for F1/F5: only keyless endpoint verified
+  // serving eth_getLogs; 443 bnbchain host second (phone clearnet
+  // baseline Failed to fetch on every :8545/publicnode attempt).
+  assert.equal(byId.F1.endpoints[0].host, 'bsc-testnet-rpc.publicnode.com');
+  assert.equal(byId.F5.endpoints[0].host, 'bsc-testnet-rpc.publicnode.com');
+  assert.equal(byId.F5.endpoints[1].host, 'bsc-testnet.bnbchain.org');
+  assert.equal(isDeclaredUrl('https://bsc-testnet.bnbchain.org'), true);
   for (const id of ['F1', 'F2', 'F5']) {
     assert.equal(byId[id].attemptTimeoutMs.shielded, 26000, id);
     assert.equal(byId[id].retryOnceOnTimeout, true, id);
@@ -161,12 +168,12 @@ test('fallback chain: timeout on first endpoint, second succeeds, both logged', 
     const before = getLog().length;
     const { entry, data } = await shieldedRequest('F1', { mode: 'clearnet' });
     assert.equal(entry.status, 'ok');
-    assert.match(entry.detail, /attempt 2\/3/);
+    assert.match(entry.detail, /attempt 2\/4/);
     assert.equal(data.result, '0x123');
     const added = getLog().slice(before);
     assert.equal(added.length, 2);
     assert.equal(added[0].status, 'failed');
-    assert.match(added[0].detail, /attempt 1\/3.*timed out/);
+    assert.match(added[0].detail, /attempt 1\/4.*timed out/);
   } finally { globalThis.fetch = orig; }
 });
 
@@ -175,12 +182,12 @@ test('retry once after whole chain times out; invalid body never ok', async () =
   let calls = 0;
   globalThis.fetch = async () => {
     calls += 1;
-    if (calls <= 3) throw new Error('operation timed out');
+    if (calls <= 4) throw new Error('operation timed out');
     return { ok: true, status: 200, text: async () => JSON.stringify({ result: '0xabc' }) };
   };
   try {
     const { entry } = await shieldedRequest('F1', { mode: 'clearnet' });
-    assert.equal(calls, 4);
+    assert.equal(calls, 5);
     assert.equal(entry.status, 'ok');
     assert.match(entry.detail, /retry after timeout/);
   } finally { globalThis.fetch = orig; }
@@ -193,6 +200,26 @@ test('retry once after whole chain times out; invalid body never ok', async () =
     const { entry, data } = await shieldedRequest('F5', { mode: 'clearnet' });
     assert.equal(entry.status, 'invalid-response');
     assert.equal(data, null);
+  } finally { globalThis.fetch = orig; }
+});
+
+test('clearnet Failed to fetch on whole chain retries first endpoint once', async () => {
+  // Regression phone 2026-12-16 20:55: F5 clearnet baseline
+  // 'Failed to fetch' on every endpoint in <1s although CSP
+  // allowlisted the hosts and CORS * verified from VM.
+  const orig = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls <= 4) throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x64' }) };
+  };
+  try {
+    const { entry, data } = await shieldedRequest('F5', { mode: 'clearnet' });
+    assert.equal(calls, 5);
+    assert.equal(entry.status, 'ok');
+    assert.match(entry.detail, /publicnode.*retry after network error/);
+    assert.equal(data.result, '0x64');
   } finally { globalThis.fetch = orig; }
 });
 
@@ -342,7 +369,7 @@ test('single-flight tunnel, generation guard, degraded, repeatable F1, no clearn
   assert.equal(data, null);
   assert.equal(getTunnelState(), 'degraded');
   const added = getLog().slice(before).filter((e) => e.kind === 'flow');
-  assert.equal(added.length, 4); // 3 endpoints + 1 fresh-tunnel retry
+  assert.equal(added.length, 5); // 4 endpoints + 1 fresh-tunnel retry
   assert.ok(added.every((e) => e.route === 'shielded'));
 });
 
