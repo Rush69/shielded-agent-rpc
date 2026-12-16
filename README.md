@@ -29,7 +29,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 | F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
 | F3 | Agent LLM call | mixnet, **not configured in v0** (no key bundled; baseline planner runs, labelled) |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
-| F5 | Explorer lookup (BscScan V1 deprecated, Etherscan V2 free excludes chain 97 — pending honestly) | mixnet |
+| F5 | BNB Chain Testnet log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 100 blocks — not an explorer; range + match count shown) | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
 
@@ -145,3 +145,20 @@ keys. Sample wallet is a public read-only address.
   AbortSignal alone: one mixFetch attempt ran 104.4s despite a 26s
   signal cap (SDK ignores it). The cap also covers the body read,
   and tunnel setup/rebuild no longer eats the attempt cap.
+
+## Status v0.2.4 (16 Dec 2026)
+
+- F5 redefined (Today verdict): no keyless explorer API exists for
+  chain 97, so F5 is no longer an explorer lookup. It is a shielded
+  `eth_getLogs` query for the WBNB testnet contract
+  (`0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd`, symbol verified
+  on-chain) over the latest 100 blocks, labelled "F5 · BNB Chain
+  Testnet log query · Nym-routed", showing query range, match count
+  and latest matching block. Verified only after a successful
+  Nym-routed query; it does not prove general anonymity.
+- Endpoint evidence (clearnet probe 16 Dec): publicnode serves
+  address-filtered `eth_getLogs` (59 logs/100 blocks) and rejects
+  unfiltered queries; bnbchain data-seed answers -32005 "limit
+  exceeded" for `eth_getLogs`. Chain: publicnode -> bnbchain s1 ->
+  s2, error bodies logged invalid-response, never verified.
+- BscScan/Etherscan hosts removed from the CSP allowlist.

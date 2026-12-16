@@ -3,6 +3,13 @@
 
 export const SAMPLE_WALLET = '0x0000000000000000000000000000000000000000';
 
+// F5 query target: WBNB on BSC testnet (chain 97). Verified live
+// 2026-12-16: eth_call symbol() -> "WBNB", contract code present,
+// ~59 logs per 100 blocks, so a recent-range query returns real
+// matches. Public read-only contract; no wallet involved.
+export const LOG_CONTRACT = '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd';
+export const LOG_RANGE_BLOCKS = 100;
+
 export const FLOWS = [
   {
     id: 'F1',
@@ -97,26 +104,37 @@ export const FLOWS = [
   },
   {
     id: 'F5',
-    name: 'Explorer lookup',
-    // Verified 2026-12-16: BscScan V1 answers HTTP 200 with
-    // status NOTOK "deprecated V1 endpoint", and Etherscan API V2
-    // answers HTTP 200 "Free API access is not supported for this
-    // chain" for chain 97. Both are in the chain so attempts are
-    // logged honestly, but validate() refuses to count either body
-    // as a verified explorer read — F5 stays pending until a keyed
-    // or keyless explorer API for chain 97 exists. HTTP 200 alone
-    // must never mark this flow verified.
-    purpose: 'Explorer API: recent transactions for the sample wallet (BscScan V1 deprecated + Etherscan V2 free tier excludes chain 97 — attempts logged, stays pending honestly)',
-    host: 'api-testnet.bscscan.com (+ 1 fallback)',
-    url: `https://api-testnet.bscscan.com/api?module=account&action=txlist&address=${SAMPLE_WALLET}&page=1&offset=5&sort=desc`,
+    // Redefined 2026-12-16 (Today verdict): no keyless explorer API
+    // exists for chain 97 (BscScan V1 deprecated, Etherscan V2 free
+    // tier excludes 97), so F5 is NOT an explorer lookup. It is a
+    // shielded eth_getLogs query against the WBNB testnet contract
+    // over the latest 100 blocks — narrower claim, verifiable
+    // without a key, counted verified only after a successful
+    // Nym-routed query. Verified live 2026-12-16 (clearnet probe):
+    // publicnode serves address-filtered eth_getLogs (59 logs/100
+    // blocks) but rejects unfiltered queries; bnbchain data-seed
+    // endpoints answer JSON-RPC -32005 "limit exceeded" for
+    // eth_getLogs — they stay declared fallbacks and their error
+    // bodies are logged invalid-response, never counted verified.
+    // Two requests per run, both logged as F5: eth_blockNumber to
+    // anchor the range, then eth_getLogs for [latest-100, latest].
+    name: 'BNB Chain Testnet log query \u00b7 Nym-routed',
+    purpose: 'Shielded eth_getLogs on-chain log lookup (not an explorer): WBNB testnet contract logs over the latest 100 blocks, query range + match count shown; verified only after a successful Nym-routed query (3-endpoint public RPC fallback chain, every attempt logged)',
+    host: 'bsc-testnet-rpc.publicnode.com (+ 2 fallbacks)',
+    url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [
-      { host: 'api-testnet.bscscan.com', url: `https://api-testnet.bscscan.com/api?module=account&action=txlist&address=${SAMPLE_WALLET}&page=1&offset=5&sort=desc` },
-      { host: 'api.etherscan.io', url: `https://api.etherscan.io/v2/api?chainid=97&module=account&action=txlist&address=${SAMPLE_WALLET}&page=1&offset=5&sort=desc` },
+      { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
+      { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
+      { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
     ],
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
     retryOnceOnTimeout: true,
-    validate: (d) => Array.isArray(d?.result),
-    method: 'GET',
+    // Step 1 (eth_blockNumber): hex result. Step 2 (eth_getLogs):
+    // array of log objects. A JSON-RPC error body (e.g. -32005
+    // limit exceeded) is neither — HTTP 200 alone never verifies.
+    validate: (d) => (typeof d?.result === 'string' && /^0x[0-9a-fA-F]+$/.test(d.result))
+      || (Array.isArray(d?.result) && d.result.every((l) => typeof l?.blockNumber === 'string' && typeof l?.address === 'string')),
+    method: 'POST',
     route: 'mixnet',
   },
 ];

@@ -108,7 +108,7 @@ test('F1/F2/F5 declare fallback chains, 26s cap, retry-on-timeout, validate', ()
   const byId = Object.fromEntries(FLOWS.map((f) => [f.id, f]));
   assert.equal(byId.F1.endpoints.length, 3);
   assert.equal(byId.F2.endpoints.length, 3);
-  assert.equal(byId.F5.endpoints.length, 2);
+  assert.equal(byId.F5.endpoints.length, 3);
   for (const id of ['F1', 'F2', 'F5']) {
     assert.equal(byId[id].attemptTimeoutMs.shielded, 26000, id);
     assert.equal(byId[id].retryOnceOnTimeout, true, id);
@@ -117,7 +117,8 @@ test('F1/F2/F5 declare fallback chains, 26s cap, retry-on-timeout, validate', ()
   }
   assert.equal(isDeclaredUrl('https://bsc-testnet-rpc.publicnode.com'), true);
   assert.equal(isDeclaredUrl('https://api.coinbase.com/v2/prices/BNB-USD/spot'), true);
-  assert.equal(isDeclaredUrl('https://api.etherscan.io/v2/api?chainid=97'), true);
+  assert.equal(isDeclaredUrl('https://api.etherscan.io/v2/api?chainid=97'), false);
+  assert.equal(isDeclaredUrl('https://api-testnet.bscscan.com/api'), false);
 });
 
 test('extractBnbUsd normalizes provider shapes, rejects junk', () => {
@@ -129,9 +130,16 @@ test('extractBnbUsd normalizes provider shapes, rejects junk', () => {
   const byId = Object.fromEntries(FLOWS.map((f) => [f.id, f]));
   assert.equal(byId.F1.validate({ result: '0x8de3508' }), true);
   assert.equal(byId.F1.validate({ error: { code: -32000 } }), false);
-  // Deprecated/free-tier explorer bodies must never verify F5.
+  // F5 eth_getLogs: JSON-RPC error bodies (bnbchain -32005 limit
+  // exceeded) must never verify; hex head + log array must.
+  assert.equal(byId.F5.validate({ error: { code: -32005, message: 'limit exceeded' } }), false);
   assert.equal(byId.F5.validate({ status: '0', message: 'NOTOK', result: 'deprecated' }), false);
-  assert.equal(byId.F5.validate({ status: '1', result: [] }), true);
+  assert.equal(byId.F5.validate({ result: '0x8de6659' }), true);
+  assert.equal(byId.F5.validate({ result: [] }), true);
+  assert.equal(byId.F5.validate({ result: [{ blockNumber: '0x8de6659', address: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' }] }), true);
+  assert.equal(byId.F5.validate({ result: [{ nope: 1 }] }), false);
+  assert.match(byId.F5.name, /BNB Chain Testnet log query/);
+  assert.match(byId.F5.purpose, /not an explorer/);
 });
 
 test('fallback chain: timeout on first endpoint, second succeeds, both logged', async () => {
@@ -217,4 +225,34 @@ test('per-attempt cap bounds the wait even if the request ignores AbortSignal', 
   assert.ok(Date.now() - started < 1000);
   // Fast work passes through untouched.
   assert.equal(await withAttemptCap(Promise.resolve('ok'), 1000), 'ok');
+});
+
+import { runFlow, summarize } from '../src/agent.js';
+
+test('F5 runFlow anchors range then eth_getLogs, summary shows range+count', async () => {
+  const orig = globalThis.fetch;
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    const result = bodies.length === 1
+      ? '0x64' // block 100
+      : [{ blockNumber: '0x63', address: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' },
+         { blockNumber: '0x64', address: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' }];
+    return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result }) };
+  };
+  try {
+    const r = await runFlow('F5', { mode: 'clearnet' });
+    assert.equal(bodies[0].method, 'eth_blockNumber');
+    assert.equal(bodies[1].method, 'eth_getLogs');
+    assert.equal(bodies[1].params[0].fromBlock, '0x0');
+    assert.equal(bodies[1].params[0].toBlock, '0x64');
+    assert.equal(bodies[1].params[0].address, '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd');
+    assert.equal(r.logQuery.matchCount, 2);
+    assert.equal(r.logQuery.latestLogBlock, 100);
+    assert.equal(r.entries.length, 2);
+    assert.ok(r.entries.every((e) => e.flowId === 'F5' && e.status === 'ok'));
+    const s = summarize('wallet-summary', r, 'shielded');
+    assert.match(s, /F5 log query: 2 WBNB contract log/);
+    assert.match(s, /not an explorer/);
+  } finally { globalThis.fetch = orig; }
 });

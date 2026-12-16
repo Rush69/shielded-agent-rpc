@@ -2,13 +2,13 @@
 // dependency; when it is not configured the method label says so.
 
 import { shieldedRequest } from './gateway.js';
-import { SAMPLE_WALLET, extractIp, extractBnbUsd } from './flows.js';
+import { SAMPLE_WALLET, LOG_CONTRACT, LOG_RANGE_BLOCKS, extractIp, extractBnbUsd } from './flows.js';
 
 export const TASKS = [
   {
     id: 'wallet-summary',
     label: 'Wallet summary',
-    prompt: 'Check the sample wallet: balance, BNB price, recent activity.',
+    prompt: 'Check the sample wallet: balance, BNB price, recent on-chain logs.',
     flows: ['F1', 'F2', 'F5'],
   },
   {
@@ -59,9 +59,34 @@ export async function runFlow(flowId, opts) {
       return { ip: extractIp(r.data), entries: [r.entry] };
     }
     case 'F5': {
-      const r = await shieldedRequest('F5', opts);
-      const txs = Array.isArray(r.data?.result) ? r.data.result.length : null;
-      return { recentTxCount: txs, entries: [r.entry] };
+      // Shielded eth_getLogs log lookup (not an explorer). Anchor
+      // the range with eth_blockNumber first, then query
+      // [latest-100, latest] for the WBNB testnet contract. Both
+      // requests are F5 and logged; the flow only counts verified
+      // when the log query itself returns through the mixnet.
+      const head = await shieldedRequest('F5', { ...opts, init: rpc('eth_blockNumber') });
+      const latest = typeof head.data?.result === 'string' ? parseInt(head.data.result, 16) : null;
+      if (latest == null) return { logQuery: null, entries: [head.entry] };
+      const fromBlock = Math.max(0, latest - LOG_RANGE_BLOCKS);
+      const r = await shieldedRequest('F5', {
+        ...opts,
+        init: rpc('eth_getLogs', [{
+          fromBlock: `0x${fromBlock.toString(16)}`,
+          toBlock: `0x${latest.toString(16)}`,
+          address: LOG_CONTRACT,
+        }]),
+      });
+      const logs = Array.isArray(r.data?.result) ? r.data.result : null;
+      return {
+        logQuery: logs ? {
+          contract: LOG_CONTRACT,
+          fromBlock,
+          toBlock: latest,
+          matchCount: logs.length,
+          latestLogBlock: logs.length ? Math.max(...logs.map((l) => parseInt(l.blockNumber, 16))) : null,
+        } : null,
+        entries: [head.entry, r.entry],
+      };
     }
     default:
       throw new Error(`Unknown flow ${flowId}`);
@@ -74,7 +99,7 @@ export function summarize(taskId, results, mode) {
   if (results.blockNumber != null) parts.push(`BSC testnet is at block ${results.blockNumber.toLocaleString()}.`);
   if (results.balanceWei != null) parts.push(`Sample wallet balance: ${(Number(BigInt(results.balanceWei)) / 1e18).toFixed(6)} tBNB.`);
   if (results.bnbUsd != null) parts.push(`BNB is $${results.bnbUsd}.`);
-  if (results.recentTxCount != null) parts.push(`Explorer shows ${results.recentTxCount} recent transaction(s) for the sample wallet.`);
+  if (results.logQuery) parts.push(`F5 log query: ${results.logQuery.matchCount} WBNB contract log(s) in blocks ${results.logQuery.fromBlock.toLocaleString()}\u2013${results.logQuery.toBlock.toLocaleString()}${results.logQuery.latestLogBlock != null ? `, latest at block ${results.logQuery.latestLogBlock.toLocaleString()}` : ''}. On-chain log lookup, not an explorer.`);
   if (results.ip) parts.push(`Destinations see source IP ${results.ip}.`);
   if (!parts.length) parts.push('No flow returned data. See the flow log for what failed.');
   return `${parts.join(' ')} Fetched ${route}. Method: deterministic baseline (LLM flow F3 not configured in v0).`;
