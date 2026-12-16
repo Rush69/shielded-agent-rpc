@@ -263,3 +263,17 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .pill-badge-ok { color: #04241A; background: var(--shield); border-color: var(--shield); font-weight: 700; }
 #judge-demo { width: 100%; min-height: 52px; }
 .banner-actions { margin-bottom: 2px; }
+
+/* v0.3.0 Gemini wait UX: 12s reassurance, 25s decision, cancel note. */
+.wait-reassure {
+  margin: 10px 0 0; padding: 10px 12px; font-size: 14px; line-height: 1.5;
+  color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.wait-decision {
+  margin: 10px 0 0; padding: 12px; font-size: 14px; line-height: 1.5;
+  background: var(--surface); border: 1px dashed var(--bnb);
+  border-radius: var(--radius-sm);
+}
+.wait-decision .banner-actions { flex-wrap: wrap; }
+#wait-cancel-note { margin: 6px 0 0; }

@@ -251,3 +251,15 @@ keys. Sample wallet is a public read-only address.
   (Retry shielded / See recorded evidence), proof verdict first.
   Claims unchanged: verified only after live Nym success, recorded
   evidence separate and labelled, no clearnet fallback.
+
+## Status v0.3.0 (16 Dec 2026)
+
+- Gemini wait UX implemented pure: 12s reassurance checkpoint in the
+  wait card, 25s decision (keep waiting for live proof vs view
+  recorded proof — labelled, not live — while the live run continues
+  in the background, never cancelled by switching tabs), failure
+  verdict = outcome + plain stage (download/connect/send) +
+  no-clearnet-fallback, cancel copy honest about whether the ~18 MB
+  runtime is already cached, and retry always arms a fresh gateway
+  (tunnel rebuild on a fresh runtime instance, consumed once).
+  Claims unchanged: verified only after live Nym success.

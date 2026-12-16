@@ -1,8 +1,12 @@
 import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS } from './flows.js';
-import { installLeakGuard, bypassTest, onLog, getTunnelState, onTunnelState, TUNNEL_COPY } from './gateway.js';
+import { installLeakGuard, bypassTest, onLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
+import {
+  waitCheckpoint, REASSURANCE_COPY, DECISION_COPY, RETRY_LABEL,
+  cancelCopy, cancelledVerdict, failureVerdict,
+} from './wait-ux.js';
 
 installLeakGuard();
 
@@ -10,6 +14,17 @@ const $ = (id) => document.getElementById(id);
 let mode = 'shielded';
 let abort = null;
 let waitTimer = null;
+let decisionAck = false;
+// Runtime-cached honesty for cancel copy: true once a tunnel has
+// connected (runtime downloaded) in this or a previous session.
+let runtimeCached = false;
+try { runtimeCached = localStorage.getItem('shielded-runtime-cached') === '1'; } catch { /* private mode */ }
+function markRuntimeCached() {
+  runtimeCached = true;
+  try { localStorage.setItem('shielded-runtime-cached', '1'); } catch { /* ignore */ }
+  const note = $('wait-cancel-note');
+  if (note) note.textContent = cancelCopy(true);
+}
 
 // Tabs (hash deep-linkable: #console #leak #report #threat)
 function activateTab(name) {
@@ -101,13 +116,13 @@ function renderFailure(entry) {
         : 'See the flow log and Routing Report for the full evidence.';
     banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId ? plainLabel(entry.flowId) : 'Nym connection')} failed</strong>
       · ${(entry.latencyMs / 1000).toFixed(1)}s<br>
-      Your shielded request was <strong>not sent directly</strong> — there is no clearnet fallback.<br>
+      ${escapeHtml(failureVerdict(entry))}<br>
       <span class="mono">${escapeHtml(entry.detail || '')}</span><br>${retryNote}
       <div class="row banner-actions">
-        <button id="banner-retry" class="btn btn-primary">Retry shielded</button>
+        <button id="banner-retry" class="btn btn-primary">${RETRY_LABEL}</button>
         <button id="banner-recorded" class="btn">See recorded evidence</button>
       </div>`;
-    $('banner-retry').addEventListener('click', () => $('primary-send').click());
+    $('banner-retry').addEventListener('click', () => { armFreshGateway(); $('primary-send').click(); });
     $('banner-recorded').addEventListener('click', () => document.querySelector('[data-tab="report"]').click());
     banner.classList.remove('hidden');
   } else if (entry.status === 'ok' && entry.flowId && entry.flowId === bannerFlow) {
@@ -151,6 +166,7 @@ function renderProof() {
 }
 
 onLog((entry, log) => {
+  if (entry.kind === 'tunnel' && entry.status === 'ready') markRuntimeCached();
   renderTunnel();
   lastLog = log;
   renderLog();
@@ -159,9 +175,16 @@ onLog((entry, log) => {
 });
 
 // Legible wait state: stage + elapsed + cancel, no fake progress bar.
+// Gemini checkpoints: reassurance at 12s, decision at 25s (keep
+// waiting vs recorded proof while the live run continues).
 function startWait(title, flowIds) {
   $('wait-state').classList.remove('hidden');
   $('wait-title').textContent = title;
+  $('wait-reassure').classList.add('hidden');
+  $('wait-decision').classList.add('hidden');
+  $('wait-decision-copy').textContent = DECISION_COPY;
+  $('wait-cancel-note').textContent = cancelCopy(runtimeCached);
+  decisionAck = false;
   $('wait-flows').innerHTML = flowIds.map((id) => {
     const f = FLOWS.find((x) => x.id === id);
     return `<li id="wait-${id}">◌ ${f ? f.plain : id} <span class="ms">(${id})</span></li>`;
@@ -169,12 +192,50 @@ function startWait(title, flowIds) {
   const started = Date.now();
   clearInterval(waitTimer);
   waitTimer = setInterval(() => {
-    $('wait-elapsed').textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
+    const elapsed = Date.now() - started;
+    $('wait-elapsed').textContent = `${(elapsed / 1000).toFixed(1)}s`;
+    const checkpoint = waitCheckpoint(elapsed);
+    if (checkpoint !== 'none' && !decisionAck) {
+      const reassure = $('wait-reassure');
+      reassure.textContent = REASSURANCE_COPY;
+      reassure.classList.remove('hidden');
+    }
+    if (checkpoint === 'decision' && !decisionAck) {
+      $('wait-decision').classList.remove('hidden');
+    }
   }, 100);
   abort = new AbortController();
   return abort.signal;
 }
-function stage(text) { $('wait-stage').textContent = plainStage(text); }
+function stage(text) {
+  const plain = plainStage(text);
+  $('wait-stage').textContent = plain;
+  // Past the download stage means the runtime is on this device.
+  if (/^Step [23] of 3/.test(plain)) markRuntimeCached();
+}
+$('wait-keep').addEventListener('click', () => {
+  decisionAck = true;
+  $('wait-decision').classList.add('hidden');
+  const reassure = $('wait-reassure');
+  reassure.textContent = 'Keeping waiting for the live proof. '
+    + 'If the Nym network stays thin, the failure will be shown '
+    + 'honestly — nothing is sent directly as a fallback.';
+  reassure.classList.remove('hidden');
+});
+$('wait-recorded').addEventListener('click', () => {
+  // Recorded proof while the live run continues: switch tabs WITHOUT
+  // cancelling. The wait card keeps its state on Console.
+  decisionAck = true;
+  $('wait-decision').classList.add('hidden');
+  const reassure = $('wait-reassure');
+  reassure.textContent = 'Live run continues in the background — '
+    + 'come back to Console for its verdict. Recorded proof is '
+    + 'labelled, not live.';
+  reassure.classList.remove('hidden');
+  activateTab('report');
+  history.replaceState(null, '', '#report');
+  $('recorded-evidence').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 function flowDone(id, entries) {
   const li = $(`wait-${id}`);
   if (!li) return;
@@ -196,6 +257,8 @@ function setBusy(busy) {
 function endWait() {
   clearInterval(waitTimer);
   $('wait-state').classList.add('hidden');
+  $('wait-reassure').classList.add('hidden');
+  $('wait-decision').classList.add('hidden');
   abort = null;
 }
 $('wait-cancel').addEventListener('click', () => abort?.abort());
@@ -225,7 +288,7 @@ async function runTask(task) {
     $('primary-send').textContent = 'Send shielded request again';
   }
   const el = $('task-result');
-  el.textContent = signal.aborted ? 'Cancelled. Note: a request already inside the tunnel runs to completion; its result is discarded.' : summarize(task.id, results, mode);
+  el.textContent = signal.aborted ? cancelledVerdict(runtimeCached) : summarize(task.id, results, mode);
   el.classList.remove('hidden');
   renderProof();
 }
@@ -276,13 +339,13 @@ $('judge-demo').addEventListener('click', async () => {
       : await runFlow('F4', { mode: 'shielded', signal, onStage: stage });
     flowDone('F4', shielded.entries?.length ? shielded.entries : clear.entries);
     if (signal.aborted) {
-      el.textContent = 'Judge demo cancelled. Anything already inside the tunnel finishes and is discarded.';
+      el.textContent = `Judge demo cancelled. ${cancelCopy(runtimeCached)} Nothing was sent directly as a fallback.`;
     } else if (clear.ip && shielded.ip && clear.ip !== shielded.ip && block != null) {
       el.textContent = `✓ JUDGE DEMO PASS — providers saw ${shielded.ip} via Nym, not your ${clear.ip}. BSC testnet block ${block.toLocaleString()}${price != null ? `, BNB $${price}` : ''}, fetched through the mixnet. Evidence log + Report below.`;
     } else if (block != null || shielded.ip) {
-      el.textContent = `◐ JUDGE DEMO PARTIAL — ${block != null ? `chain status verified via Nym (block ${block.toLocaleString()}). ` : ''}${!shielded.ip ? 'Shielded IP echo failed this run, so no source-IP proof. ' : ''}${clear.ip && shielded.ip && clear.ip === shielded.ip ? 'Same IP both paths — routing evidence failed. ' : ''}Failure is in the banner/log, not hidden. Retry shielded, or see recorded evidence in Report.`;
+      el.textContent = `◐ JUDGE DEMO PARTIAL — ${block != null ? `chain status verified via Nym (block ${block.toLocaleString()}). ` : ''}${!shielded.ip ? 'Shielded IP echo failed this run, so no source-IP proof. ' : ''}${clear.ip && shielded.ip && clear.ip === shielded.ip ? 'Same IP both paths — routing evidence failed. ' : ''}Failure is in the banner/log, not hidden. Retry shielded — fresh gateway, or see recorded evidence in Report.`;
     } else {
-      el.textContent = '✗ JUDGE DEMO FAILED this run — Nym route did not complete. Nothing was sent directly as a fallback. Retry shielded, or see recorded evidence (labelled, not live) in Report.';
+      el.textContent = '✗ JUDGE DEMO FAILED this run — Nym route did not complete. Nothing was sent directly as a fallback. Outcome: not verified. Stage: connecting/sending via Nym did not complete. Retry shielded — fresh gateway, or see recorded evidence (labelled, not live) in Report.';
     }
   } finally {
     endWait();
@@ -350,10 +413,12 @@ function renderRecorded() {
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
     <p class="muted small"><strong>Bypass denied:</strong> ${escapeHtml(r.bypass.detail)}</p>
     <div class="row">
-      <button id="recorded-live-retry" class="btn">Live retry (shielded F1+F2)</button>
+      <button id="recorded-live-retry" class="btn" ${abort ? 'disabled' : ''}>${abort ? 'Live run in progress…' : 'Live retry — fresh gateway (shielded F1+F2)'}</button>
       <button id="recorded-bypass" class="btn">Run bypass test</button>
     </div>`;
   $('recorded-live-retry').addEventListener('click', () => {
+    if (abort) return; // a live run is already going; never double-run
+    armFreshGateway();
     document.querySelector('[data-tab="console"]').click();
     $('primary-send').click();
   });

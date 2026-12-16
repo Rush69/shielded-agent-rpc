@@ -54,8 +54,8 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-BaUnfdv4.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Tfjo1cU1.css">
+  <script type="module" crossorigin src="./assets/index-U85rkyeq.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CQs_S8mE.css">
 </head>
 <body>
 <header class="topbar">
@@ -101,8 +101,18 @@
         <span id="wait-elapsed">0.0s</span>
       </div>
       <p id="wait-stage">Starting…</p>
+      <p id="wait-reassure" class="wait-reassure hidden" role="status"></p>
+      <div id="wait-decision" class="wait-decision hidden">
+        <strong>Taking longer than usual — your call.</strong>
+        <p id="wait-decision-copy" class="meta"></p>
+        <div class="row banner-actions">
+          <button id="wait-keep" class="btn btn-primary">Keep waiting (live proof)</button>
+          <button id="wait-recorded" class="btn">View recorded proof — live keeps running</button>
+        </div>
+      </div>
       <ul id="wait-flows" class="flow-checklist"></ul>
       <button id="wait-cancel" class="btn btn-ghost">Cancel</button>
+      <p id="wait-cancel-note" class="meta"></p>
     </div>
 
     <div id="failure-banner" class="failure-banner hidden" role="alert"></div>

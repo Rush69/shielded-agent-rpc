@@ -407,3 +407,64 @@ test('recorded evidence is labelled not-live, redacted, never counted verified',
   assert.equal(report.recordedEvidence.label, 'Recorded, not live');
   assert.equal(report.bypassCheck.status === 'blocked', false);
 });
+
+import {
+  waitCheckpoint, REASSURANCE_COPY, DECISION_COPY, RETRY_LABEL,
+  cancelCopy, cancelledVerdict, failureStage, failureVerdict,
+} from '../src/wait-ux.js';
+import { armFreshGateway } from '../src/gateway.js';
+
+test('wait checkpoints: reassure at 12s, decision at 25s', () => {
+  assert.equal(waitCheckpoint(0), 'none');
+  assert.equal(waitCheckpoint(11999), 'none');
+  assert.equal(waitCheckpoint(12000), 'reassure');
+  assert.equal(waitCheckpoint(24999), 'reassure');
+  assert.equal(waitCheckpoint(25000), 'decision');
+  assert.equal(waitCheckpoint(177000), 'decision');
+  assert.match(REASSURANCE_COPY, /Nothing has been sent directly/);
+  assert.match(DECISION_COPY, /recorded proof \(labelled, not live\)/);
+  assert.match(DECISION_COPY, /keeps\s+going|keeps going/);
+});
+
+test('failure verdict: outcome + stage + no clearnet fallback', () => {
+  const connect = failureVerdict({ route: 'shielded', detail: 'host (attempt 1/3): Nym tunnel unavailable — shielded request not sent' });
+  assert.match(connect, /Outcome: not verified/);
+  assert.match(connect, /Stage: Step 2 of 3 · Connecting/);
+  assert.match(connect, /never left this page/);
+  assert.match(connect, /No clearnet fallback was used/);
+  const timeout = failureVerdict({ route: 'shielded', detail: 'icanhazip.com (attempt 1/6): operation timed out' });
+  assert.match(timeout, /Stage: Step 3 of 3 · Sending through Nym/);
+  assert.doesNotMatch(timeout, /never left this page/);
+  assert.equal(failureStage('Generation 8: insufficient valid nodes in topology').sent, false);
+  const baseline = failureVerdict({ route: 'clearnet', detail: 'icanhazip.com: failed' });
+  assert.match(baseline, /labelled/);
+  assert.doesNotMatch(baseline, /No clearnet fallback/);
+});
+
+test('cancel copy is honest about runtime cache; retry is fresh gateway', () => {
+  assert.match(cancelCopy(true), /stays cached/);
+  assert.match(cancelCopy(true), /should not download it again/);
+  assert.match(cancelCopy(false), /may not be\s+fully cached/);
+  assert.match(cancelledVerdict(true), /nothing was sent directly/);
+  assert.equal(RETRY_LABEL, 'Retry shielded — fresh gateway');
+});
+
+test('armFreshGateway rebuilds once on next shielded request, then consumed', async () => {
+  let setups = 0;
+  const setup = async () => {
+    setups += 1;
+    return {
+      mixFetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ result: '0x1' }) }),
+      disconnectMixTunnel: async () => {},
+    };
+  };
+  // Tunnel is ready from earlier tests; armed retry must still rebuild.
+  armFreshGateway();
+  const first = await shieldedRequest('F1', { tunnelSetup: setup });
+  assert.equal(first.entry.status, 'ok');
+  assert.equal(setups, 1);
+  // Consumed: the next request reuses the fresh tunnel, no rebuild.
+  const second = await shieldedRequest('F1', { tunnelSetup: setup });
+  assert.equal(second.entry.status, 'ok');
+  assert.equal(setups, 1);
+});

@@ -131,6 +131,17 @@ export function getTunnelState() {
   return tunnelState;
 }
 
+// Retry means a FRESH gateway (Gemini wait UX): arming this makes the
+// next shielded request rebuild the tunnel on a fresh runtime
+// instance — new gateway selection — even if the current tunnel
+// still claims ready. Consumed by exactly one shielded request, so
+// a multi-request task (F1 block + balance) rebuilds once, not per
+// request. Never a clearnet path.
+let freshGatewayArmed = false;
+export function armFreshGateway() {
+  freshGatewayArmed = true;
+}
+
 // Per-attempt cap enforced by racing, not by AbortSignal alone:
 // phone 2026-12-16, a mixFetch attempt ran 104.4s despite a 26s
 // AbortSignal cap — the SDK does not reliably honour the signal, so
@@ -287,6 +298,10 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   // attempt — not between fallback attempts of the same request
   // (endpoint fallback must stay distinguishable from exit failure).
   if (mode === 'shielded' && tunnelState === 'degraded') plan[0].rebuild = true;
+  if (mode === 'shielded' && freshGatewayArmed) {
+    freshGatewayArmed = false;
+    plan[0].rebuild = true;
+  }
   let lastEntry = null;
   let sawTimeout = false;
   let retried = false;
