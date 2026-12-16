@@ -187,3 +187,18 @@ keys. Sample wallet is a public read-only address.
   verified in Proof/Report). The query scans the latest 100 blocks
   (inclusive block range) — not the latest 100 matching log
   entries; match count is however many WBNB logs fall in range.
+
+## Status v0.2.6 (16 Dec 2026)
+
+- Tunnel rebuild fix (phone evidence: generations 9/10 failed in
+  0.7–0.9s, "setupMixTunnel can only be called once per WASM
+  module instance"). The SDK owns a singleton worker/WASM per
+  module instance and disconnect makes it unusable until page
+  reload, so every setup attempt — first, bootstrap retry, and
+  rebuild — now runs on a fresh module instance: the built
+  `mix-runtime.js` chunk (deterministic name) is re-imported
+  under a cache-busting `?gen=N` query, giving a new worker/WASM
+  each time. The ~18 MB worker parts keep their URLs and stay
+  HTTP-cached. A failed setup instance is discarded, never
+  reused; disconnect of the old instance is best-effort and
+  capped at 5s so a dead exit cannot hang recovery.

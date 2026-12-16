@@ -343,3 +343,49 @@ test('single-flight tunnel, generation guard, degraded, repeatable F1, no clearn
   assert.equal(added.length, 4); // 3 endpoints + 1 fresh-tunnel retry
   assert.ok(added.every((e) => e.route === 'shielded'));
 });
+
+import { freshMixModuleUrl } from '../src/gateway.js';
+
+test('rebuild uses fresh WASM module instance per setup attempt', async () => {
+  // Regression phone 2026-12-16 17:33: generations 9/10 failed in
+  // 0.7-0.9s, "setupMixTunnel can only be called once per WASM
+  // module instance". Fake SDK modules enforce that rule; the
+  // gateway must load a fresh instance for every attempt and cap
+  // a hanging disconnect instead of hanging recovery.
+  assert.equal(
+    freshMixModuleUrl(7, 'https://rush69.github.io/shielded-agent-rpc/assets/index-abc.js'),
+    'https://rush69.github.io/shielded-agent-rpc/assets/mix-runtime.js?gen=7',
+  );
+  const instances = [];
+  let failFirstSetup = true;
+  const loadModule = async (serial) => {
+    const inst = { serial, setups: 0 };
+    instances.push(inst);
+    return {
+      setupMixTunnel: async () => {
+        inst.setups += 1;
+        if (inst.setups > 1) throw new Error('tunnel already initialised; setupMixTunnel can only be called once per WASM module instance');
+        if (failFirstSetup) { failFirstSetup = false; throw new Error('failed to resolve a query to nym API'); }
+      },
+      mixFetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ result: '0x123' }) }),
+      disconnectMixTunnel: () => new Promise(() => {}), // dead exit: hangs
+    };
+  };
+  // Previous test left the route degraded; recovery runs first.
+  // Attempt 1 setup fails (API query), attempt 2 must be a NEW
+  // instance, not a second setupMixTunnel on the consumed one.
+  const started = Date.now();
+  assert.equal(await ensureTunnel(null, { rebuild: true, loadModule, disconnectTimeoutMs: 50 }), true);
+  assert.ok(Date.now() - started < 5000, 'hanging disconnect was capped');
+  assert.equal(getTunnelState(), 'ready');
+  assert.equal(instances.length, 2);
+  assert.ok(instances.every((i) => i.setups === 1));
+  assert.notEqual(instances[0].serial, instances[1].serial);
+
+  // Degrade + rebuild again: another fresh instance, still capped.
+  assert.equal(markTunnelDegraded(getTunnelGeneration()), true);
+  assert.equal(await ensureTunnel(null, { rebuild: true, loadModule, disconnectTimeoutMs: 50 }), true);
+  assert.equal(instances.length, 3);
+  assert.ok(instances.every((i) => i.setups === 1));
+  assert.equal(getTunnelState(), 'ready');
+});

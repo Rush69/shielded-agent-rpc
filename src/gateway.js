@@ -14,7 +14,34 @@ import { flowById, isDeclaredUrl } from './flows.js';
 
 let mixFetchFn = null;
 let disconnectFn = null;
-let mixModule = null;
+// Phone 2026-12-16 17:33: rebuild generations 9/10 failed in
+// 0.7-0.9s with "tunnel already initialised; setupMixTunnel can
+// only be called once per WASM module instance". The SDK owns a
+// singleton worker/WASM per module instance and disconnect makes
+// it unusable until page reload, so EVERY setup attempt (first,
+// retry, rebuild) must run on a fresh module instance. The built
+// mix-runtime chunk is re-imported under ?gen=N, which the browser
+// evaluates as a new module with a new worker/WASM; the ~18 MB
+// worker parts keep their URLs and stay HTTP-cached.
+let moduleSerial = 0;
+
+export function freshMixModuleUrl(serial, base = import.meta.url) {
+  return new URL(`./mix-runtime.js?gen=${serial}`, base).href;
+}
+
+async function loadFreshMixModule(serial) {
+  if (serial === 1) {
+    return import(/* viteChunkName: "mix-runtime" */ './mix-runtime.js');
+  }
+  try {
+    return await import(/* @vite-ignore */ freshMixModuleUrl(serial));
+  } catch {
+    // Dev server / unexpected layout: fall back to the bundled
+    // import. If that instance was already initialised, setup
+    // fails honestly below — never a clearnet path.
+    return import(/* viteChunkName: "mix-runtime" */ './mix-runtime.js');
+  }
+}
 // P0 reliability (GPT v0.2.4 review): tunnel lifecycle is
 // single-flight with a generation counter. Concurrent callers share
 // one connect/recovery instead of failing fast or triggering
@@ -126,7 +153,7 @@ export function withAttemptCap(promise, capMs, signal) {
   return Promise.race(racers).finally(() => clearTimeout(timer));
 }
 
-export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null } = {}) {
+export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null, loadModule = null, disconnectTimeoutMs = 5000 } = {}) {
   // Stale failure asking for recovery after a newer tunnel already
   // recovered: nothing to rebuild.
   if (rebuild && tunnelState === 'ready' && isStaleGeneration(forGeneration, tunnelGeneration)) return true;
@@ -142,10 +169,19 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
     const started = Date.now();
     try {
       if (recovering && (mixFetchFn || disconnectFn)) {
-        onStage?.('Recovering Nym route · rebuilding tunnel, shielded request not sent yet');
-        try { await disconnectFn?.(); } catch { /* setup below is the test */ }
+        onStage?.('Recovering Nym route · rebuilding tunnel on a fresh runtime instance, shielded request not sent yet');
+        // Disconnect is best-effort and capped: a dead exit must
+        // not hang recovery. The old module instance is abandoned
+        // either way; setup below runs on a fresh one.
+        try {
+          await Promise.race([
+            disconnectFn?.(),
+            new Promise((resolve) => setTimeout(resolve, disconnectTimeoutMs)),
+          ]);
+        } catch { /* setup below is the test */ }
         mixFetchFn = null;
-        emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'rebuilding', latencyMs: 0, at: new Date().toISOString(), generation, detail: `Tunnel rebuild, generation ${generation} (declared infrastructure exception)` });
+        disconnectFn = null;
+        emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'rebuilding', latencyMs: 0, at: new Date().toISOString(), generation, detail: `Tunnel rebuild, generation ${generation}, fresh WASM module instance (setupMixTunnel is once-only per instance; declared infrastructure exception)` });
       }
       setTunnelState(recovering ? 'recovering' : 'connecting');
       // Two bounded setup attempts: bootstrap failures (e.g. Nym API
@@ -164,22 +200,29 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
             mixFetchFn = r.mixFetch;
             disconnectFn = r.disconnectMixTunnel;
           } else {
-            if (!mixModule) {
-              onStage?.('Downloading shielded runtime · ~18 MB (first shielded request only)');
-              insideGateway = true;
-              try { mixModule = await import('@nymproject/mix-fetch'); } finally { insideGateway = false; }
-            }
-            onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
+            // Fresh module instance per attempt: a failed setup
+            // (API query error, timeout) has already consumed the
+            // instance's one setupMixTunnel call, so retrying on
+            // the same instance fails instantly as "already
+            // initialised" — the generation 9/10 phone failure.
+            moduleSerial += 1;
+            const serial = moduleSerial;
+            if (serial === 1) onStage?.('Downloading shielded runtime · ~18 MB (first shielded request only)');
             insideGateway = true;
+            let mod;
             try {
+              mod = loadModule ? await loadModule(serial) : await loadFreshMixModule(serial);
+              onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
               await Promise.race([
-                mixModule.setupMixTunnel({ forceTls: true }),
+                mod.setupMixTunnel({ forceTls: true }),
                 new Promise((_, reject) => setTimeout(
                   () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000)),
               ]);
             } finally { insideGateway = false; }
-            mixFetchFn = mixModule.mixFetch;
-            disconnectFn = mixModule.disconnectMixTunnel;
+            // Only a successful setup installs its functions; a
+            // failed instance is discarded, never reused.
+            mixFetchFn = mod.mixFetch;
+            disconnectFn = mod.disconnectMixTunnel;
           }
           lastError = null;
           break;
