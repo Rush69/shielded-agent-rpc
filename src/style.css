@@ -39,6 +39,8 @@ button:focus-visible, summary:focus-visible {
 }
 .pill-ready { color: #04241A; background: var(--shield); border-color: var(--shield); font-weight: 700; }
 .pill-connecting { color: var(--bnb); border-color: var(--bnb); }
+.pill-degraded { color: var(--bnb); border-color: var(--bnb); border-style: dashed; font-weight: 600; }
+.pill-recovering { color: var(--bnb); border-color: var(--bnb); font-weight: 600; }
 .pill-failed { color: var(--danger); border-color: var(--danger); font-weight: 600; }
 main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
 .tab { display: none; }

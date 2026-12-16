@@ -14,9 +14,17 @@ import { flowById, isDeclaredUrl } from './flows.js';
 
 let mixFetchFn = null;
 let disconnectFn = null;
+let mixModule = null;
+// P0 reliability (GPT v0.2.4 review): tunnel lifecycle is
+// single-flight with a generation counter. Concurrent callers share
+// one connect/recovery instead of failing fast or triggering
+// parallel rebuilds, and a failure from an old generation can never
+// degrade or rebuild a newer tunnel that already recovered.
+let tunnelGeneration = 0;
+let tunnelPromise = null;
 const lastOkHost = new Map(); // flowId -> host that last answered; start there next call
 let insideGateway = false; // gateway-initiated fetches are declared, not bypass
-let tunnelState = 'idle'; // idle | connecting | ready | failed
+let tunnelState = 'idle'; // idle | connecting | ready | degraded | recovering | failed
 const log = [];
 const listeners = new Set();
 const tunnelListeners = new Set();
@@ -28,8 +36,45 @@ export const TUNNEL_COPY = {
   idle: 'Tunnel idle · no request is using Nym',
   connecting: 'Connecting to Nym · shielded request not sent yet',
   ready: 'Nym route ready · next request will be shielded',
-  failed: 'Nym connection failed · request not shielded. Retry or choose clearnet',
+  degraded: 'Nym route degraded · last shielded request timed out; recovery runs before the next shielded request, no clearnet fallback',
+  recovering: 'Recovering Nym route · shielded request not sent yet, no clearnet fallback',
+  failed: 'Nym connection failed · shielded request not sent, no clearnet fallback. Retry shielded',
 };
+
+// Bounded retry backoff with jitter: 0.5s, 1s, 2s, 4s cap, plus up
+// to 0.5s jitter. Bounded so a demo failure stays legible and finite;
+// jitter so simultaneous failures do not retry in lockstep.
+export function retryDelayMs(attempt, rand = Math.random) {
+  return Math.min(4000, 500 * 2 ** attempt) + rand() * 500;
+}
+
+export function isStaleGeneration(attemptGeneration, currentGeneration) {
+  return attemptGeneration != null && attemptGeneration < currentGeneration;
+}
+
+export function getTunnelGeneration() {
+  return tunnelGeneration;
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('aborted')); return; }
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(new Error('aborted')); }, { once: true });
+  });
+}
+
+// A timeout on the current generation marks the route DEGRADED (not
+// ready, not yet failed): the next shielded request recovers first.
+// A stale-generation timeout is evidence about a dead tunnel only —
+// it must not degrade the tunnel that replaced it.
+export function markTunnelDegraded(attemptGeneration) {
+  if (isStaleGeneration(attemptGeneration, tunnelGeneration)) return false;
+  if (tunnelState !== 'ready') return false;
+  setTunnelState('degraded');
+  emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'degraded', latencyMs: 0, at: new Date().toISOString(), generation: tunnelGeneration, detail: `Tunnel generation ${tunnelGeneration} degraded after shielded timeout; recovery before next shielded request, no clearnet fallback` });
+  return true;
+}
 
 export function onTunnelState(fn) {
   tunnelListeners.add(fn);
@@ -81,81 +126,93 @@ export function withAttemptCap(promise, capMs, signal) {
   return Promise.race(racers).finally(() => clearTimeout(timer));
 }
 
-export async function ensureTunnel(onStage, { rebuild = false } = {}) {
-  if (rebuild && tunnelState === 'ready') {
-    // Exit flakiness: a dead exit/IPR fails every endpoint the same
-    // way, so endpoint fallback alone cannot rescue it. Disconnect
-    // and set up a fresh tunnel (new gateway/IPR selection), logged.
-    onStage?.('Rebuilding Nym tunnel · previous exit timed out');
-    try { await disconnectFn?.(); } catch { /* setup below is the test */ }
-    mixFetchFn = null;
-    setTunnelState('idle');
-    emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'rebuilding', latencyMs: 0, at: new Date().toISOString(), detail: 'Tunnel rebuild after timeout chain (declared infrastructure exception)' });
-  }
-  if (tunnelState === 'ready') return true;
-  if (tunnelState === 'connecting') return false;
-  setTunnelState('connecting');
-  const started = Date.now();
-  try {
-    // Lazy-load: the ~18 MB shielded runtime (WASM worker) is downloaded
-    // only when a shielded request is actually sent, never on page load.
-    // Stages are real boundaries: dynamic import = download + module init;
-    // setupMixTunnel = worker init + topology + gateway connect (the SDK
-    // exposes no finer callbacks, so we do not invent sub-stages).
-    onStage?.('Downloading shielded runtime · ~18 MB (first shielded request only)');
-    // Runtime part fetches + SDK bootstrap are gateway-initiated declared
-    // infrastructure (X1/X2), not bypass attempts.
-    insideGateway = true;
-    let mod;
+export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null } = {}) {
+  // Stale failure asking for recovery after a newer tunnel already
+  // recovered: nothing to rebuild.
+  if (rebuild && tunnelState === 'ready' && isStaleGeneration(forGeneration, tunnelGeneration)) return true;
+  if (tunnelState === 'ready' && !rebuild) return true;
+  // Single-flight: every concurrent connect/recovery caller awaits
+  // the same operation. Five simultaneous failures trigger ONE
+  // rebuild, never five.
+  if (tunnelPromise) return tunnelPromise;
+  const recovering = rebuild || tunnelState === 'degraded' || tunnelState === 'failed';
+  tunnelGeneration += 1;
+  const generation = tunnelGeneration;
+  tunnelPromise = (async () => {
+    const started = Date.now();
     try {
-      mod = await import('@nymproject/mix-fetch');
-      onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
-      // forceTls: entry gateway is always wss:// (never plain ws://), which
-      // is what the CSP wss: scheme allowance is scoped to.
-      // Setup itself can hang on gateway registration (observed Node
-      // 2026-12-16: websocket open, never ready). Cap it honestly
-      // instead of leaving the UI in connecting forever.
-      await Promise.race([
-        mod.setupMixTunnel({ forceTls: true }),
-        new Promise((_, reject) => setTimeout(
-          () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000)),
-      ]);
+      if (recovering && (mixFetchFn || disconnectFn)) {
+        onStage?.('Recovering Nym route · rebuilding tunnel, shielded request not sent yet');
+        try { await disconnectFn?.(); } catch { /* setup below is the test */ }
+        mixFetchFn = null;
+        emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'rebuilding', latencyMs: 0, at: new Date().toISOString(), generation, detail: `Tunnel rebuild, generation ${generation} (declared infrastructure exception)` });
+      }
+      setTunnelState(recovering ? 'recovering' : 'connecting');
+      // Two bounded setup attempts: bootstrap failures (e.g. Nym API
+      // query error, phone 2026-12-16) are often transient and fail
+      // fast. Jittered pause between attempts; never a clearnet path.
+      let lastError = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          if (attempt > 0) {
+            const delay = retryDelayMs(attempt - 1);
+            onStage?.(`Retrying Nym tunnel setup in ${(delay / 1000).toFixed(1)}s (bounded retry with jitter)`);
+            await sleep(delay);
+          }
+          if (setup) {
+            const r = await setup(generation, attempt);
+            mixFetchFn = r.mixFetch;
+            disconnectFn = r.disconnectMixTunnel;
+          } else {
+            if (!mixModule) {
+              onStage?.('Downloading shielded runtime · ~18 MB (first shielded request only)');
+              insideGateway = true;
+              try { mixModule = await import('@nymproject/mix-fetch'); } finally { insideGateway = false; }
+            }
+            onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
+            insideGateway = true;
+            try {
+              await Promise.race([
+                mixModule.setupMixTunnel({ forceTls: true }),
+                new Promise((_, reject) => setTimeout(
+                  () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000)),
+              ]);
+            } finally { insideGateway = false; }
+            mixFetchFn = mixModule.mixFetch;
+            disconnectFn = mixModule.disconnectMixTunnel;
+          }
+          lastError = null;
+          break;
+        } catch (e) {
+          lastError = e;
+          // A 60s setup timeout is not a fast transient; do not stack
+          // a second minute on top of it.
+          if (Date.now() - started > 20000) break;
+        }
+      }
+      if (lastError) throw lastError;
+      if (generation !== tunnelGeneration) return false; // superseded; do not claim ready
+      setTunnelState('ready');
+      emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'ready', latencyMs: Date.now() - started, at: new Date().toISOString(), generation, detail: `Tunnel setup, generation ${generation} (declared infrastructure exception)` });
+      return true;
+    } catch (e) {
+      if (generation === tunnelGeneration) {
+        setTunnelState('failed');
+        emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'failed', latencyMs: Date.now() - started, at: new Date().toISOString(), generation, detail: `Generation ${generation}: ${String(e?.message || e)}. Shielded request not sent; no clearnet fallback.` });
+      }
+      return false;
     } finally {
-      insideGateway = false;
+      tunnelPromise = null;
     }
-    mixFetchFn = mod.mixFetch;
-    disconnectFn = mod.disconnectMixTunnel;
-    setTunnelState('ready');
-    emit({
-      kind: 'tunnel',
-      flowId: 'X2',
-      route: 'infrastructure',
-      status: 'ready',
-      latencyMs: Date.now() - started,
-      at: new Date().toISOString(),
-      detail: 'Tunnel setup (declared infrastructure exception)',
-    });
-    return true;
-  } catch (e) {
-    setTunnelState('failed');
-    emit({
-      kind: 'tunnel',
-      flowId: 'X2',
-      route: 'infrastructure',
-      status: 'failed',
-      latencyMs: Date.now() - started,
-      at: new Date().toISOString(),
-      detail: String(e?.message || e),
-    });
-    return false;
-  }
+  })();
+  return tunnelPromise;
 }
 
 /**
  * The one door out. mode: 'shielded' (mixnet) | 'clearnet' (Leak Audit only,
  * always labelled). Undeclared flows are refused by policy.
  */
-export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, onStage, signal } = {}) {
+export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, onStage, signal, evidence = null, tunnelSetup = null } = {}) {
   const flow = flowById(flowId);
   if (!flow) throw new Error(`Undeclared flow: ${flowId}`);
   if (flow.notConfigured || !flow.url) {
@@ -183,23 +240,43 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   const pref = declared.findIndex((e) => e.host === lastOkHost.get(flowId));
   const endpoints = pref > 0 ? [...declared.slice(pref), ...declared.slice(0, pref)] : declared;
   const plan = endpoints.map((ep, i) => ({ ep, label: endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '' }));
+  // Degraded route recovers once, before this request's first
+  // attempt — not between fallback attempts of the same request
+  // (endpoint fallback must stay distinguishable from exit failure).
+  if (mode === 'shielded' && tunnelState === 'degraded') plan[0].rebuild = true;
   let lastEntry = null;
   let sawTimeout = false;
   let retried = false;
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
-    if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
+    if (i > 0 && mode === 'shielded') {
+      // Bounded jittered pause between shielded attempts. The
+      // labelled clearnet baseline stays immediate; it is a
+      // comparison the user explicitly chose, never a fallback.
+      const delay = retryDelayMs(i - 1);
+      onStage?.(`Bounded retry in ${(delay / 1000).toFixed(1)}s via fallback ${ep.host}${attemptLabel} · no clearnet fallback`);
+      try { await sleep(delay, signal); } catch {
+        lastEntry = { kind: 'flow', flowId, route: mode, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff`, evidence };
+        emit(lastEntry);
+        return { entry: lastEntry, data: null };
+      }
+    } else if (i > 0) onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
     // Tunnel setup/rebuild is infrastructure (logged X2) and must not
     // eat the per-attempt cap — the cap starts when the request is
     // actually sent. A setup failure still logs as a failed attempt.
     let started = Date.now();
+    let attemptGeneration = null;
     let response;
     let text;
     try {
       if (mode === 'shielded') {
         onStage?.('Routing through Nym mixnet');
-        const ok = await ensureTunnel(onStage, { rebuild: plan[i].rebuild === true });
-        if (!ok) throw new Error('Nym tunnel unavailable');
+        const ok = await ensureTunnel(onStage, {
+          rebuild: plan[i].rebuild === true,
+          forGeneration: plan[i].forGeneration ?? null, setup: tunnelSetup,
+        });
+        if (!ok) throw new Error('Nym tunnel unavailable — shielded request not sent, no clearnet fallback');
+        attemptGeneration = tunnelGeneration;
       }
       started = Date.now();
       const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 26000 : 10000);
@@ -227,18 +304,22 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       ({ r: response, body: text } = await withAttemptCap(work, capMs, signal));
     } catch (e) {
       const msg = String(e?.message || e);
-      if (/timed out|timeout|abort/i.test(msg) && !signal?.aborted) sawTimeout = true;
+      const timedOut = /timed out|timeout|abort/i.test(msg) && !signal?.aborted;
+      if (timedOut) sawTimeout = true;
+      const stale = mode === 'shielded' && isStaleGeneration(attemptGeneration, tunnelGeneration);
+      if (timedOut && mode === 'shielded') markTunnelDegraded(attemptGeneration);
       lastEntry = {
         kind: 'flow', flowId, route: mode,
         status: signal?.aborted ? 'cancelled' : 'failed',
         latencyMs: Date.now() - started, at: new Date().toISOString(),
-        detail: `${ep.host}${attemptLabel}: ${msg}`,
+        generation: attemptGeneration, evidence,
+        detail: `${ep.host}${attemptLabel}: ${msg}${stale ? ` (stale tunnel generation ${attemptGeneration}, current ${tunnelGeneration} — does not degrade current route)` : ''}`,
       };
       emit(lastEntry);
       if (signal?.aborted) return { entry: lastEntry, data: null };
       if (i === plan.length - 1 && flow.retryOnceOnTimeout && sawTimeout && !retried) {
         retried = true;
-        plan.push({ ep: endpoints[0], label: mode === 'shielded' ? ' (retry after timeout, fresh tunnel)' : ' (retry after timeout)', rebuild: mode === 'shielded' });
+        plan.push({ ep: endpoints[0], label: mode === 'shielded' ? ' (retry after timeout, fresh tunnel)' : ' (retry after timeout)', rebuild: mode === 'shielded', forGeneration: attemptGeneration });
       }
       continue;
     }
@@ -251,6 +332,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       status: !response.ok ? `http-${response.status}` : valid ? 'ok' : 'invalid-response',
       httpStatus: response.status,
       latencyMs: Date.now() - started, at: new Date().toISOString(),
+      generation: attemptGeneration, evidence,
       detail: valid || !response.ok
         ? `${ep.host}${attemptLabel}`
         : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body (not counted as verified)`,

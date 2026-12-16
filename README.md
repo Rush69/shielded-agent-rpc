@@ -162,3 +162,28 @@ keys. Sample wallet is a public read-only address.
   exceeded" for `eth_getLogs`. Chain: publicnode -> bnbchain s1 ->
   s2, error bodies logged invalid-response, never verified.
 - BscScan/Etherscan hosts removed from the CSP allowlist.
+
+## Status v0.2.5 (16 Dec 2026)
+
+- P0 reliability (GPT v0.2.4 review): tunnel connect/recovery is
+  single-flight — concurrent callers share one operation instead of
+  failing fast or triggering parallel rebuilds. Every tunnel has a
+  generation ID; a stale-generation failure cannot degrade or
+  rebuild a newer tunnel that already recovered.
+- Explicit tunnel states: idle / connecting / ready / degraded /
+  recovering / failed. A shielded timeout marks the route degraded;
+  recovery runs before the next shielded request. Bootstrap setup
+  gets two bounded attempts with jittered backoff (0.5–4s cap +
+  jitter, also between shielded fallback attempts).
+- No clearnet fallback, ever: a failed shielded request is reported
+  not sent. Clearnet exists only as the explicitly labelled Leak
+  Audit / baseline comparison the user chooses.
+- F1 chain-status request is repeatable from the same button with
+  fresh evidence each run.
+- F5 wording tightened: "BNB Chain Testnet event log query",
+  routing "executed via Nym mixnet", evidence VERIFIED — NYM
+  SUCCESS only after a successful mixnet `eth_getLogs` response
+  (the `eth_blockNumber` anchor alone no longer counts F5 as
+  verified in Proof/Report). The query scans the latest 100 blocks
+  (inclusive block range) — not the latest 100 matching log
+  entries; match count is however many WBNB logs fall in range.

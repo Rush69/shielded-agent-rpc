@@ -64,12 +64,12 @@ export async function runFlow(flowId, opts) {
       // [latest-100, latest] for the WBNB testnet contract. Both
       // requests are F5 and logged; the flow only counts verified
       // when the log query itself returns through the mixnet.
-      const head = await shieldedRequest('F5', { ...opts, init: rpc('eth_blockNumber') });
+      const head = await shieldedRequest('F5', { ...opts, evidence: 'anchor', init: rpc('eth_blockNumber') });
       const latest = typeof head.data?.result === 'string' ? parseInt(head.data.result, 16) : null;
       if (latest == null) return { logQuery: null, entries: [head.entry] };
-      const fromBlock = Math.max(0, latest - LOG_RANGE_BLOCKS);
+      const fromBlock = Math.max(0, latest - LOG_RANGE_BLOCKS + 1); // inclusive range = exactly latest 100 blocks
       const r = await shieldedRequest('F5', {
-        ...opts,
+        ...opts, evidence: 'log-query',
         init: rpc('eth_getLogs', [{
           fromBlock: `0x${fromBlock.toString(16)}`,
           toBlock: `0x${latest.toString(16)}`,
@@ -99,7 +99,7 @@ export function summarize(taskId, results, mode) {
   if (results.blockNumber != null) parts.push(`BSC testnet is at block ${results.blockNumber.toLocaleString()}.`);
   if (results.balanceWei != null) parts.push(`Sample wallet balance: ${(Number(BigInt(results.balanceWei)) / 1e18).toFixed(6)} tBNB.`);
   if (results.bnbUsd != null) parts.push(`BNB is $${results.bnbUsd}.`);
-  if (results.logQuery) parts.push(`F5 log query: ${results.logQuery.matchCount} WBNB contract log(s) in blocks ${results.logQuery.fromBlock.toLocaleString()}\u2013${results.logQuery.toBlock.toLocaleString()}${results.logQuery.latestLogBlock != null ? `, latest at block ${results.logQuery.latestLogBlock.toLocaleString()}` : ''}. On-chain log lookup, not an explorer.`);
+  if (results.logQuery) parts.push(`F5 event log query ${mode === 'shielded' ? 'executed via Nym mixnet (VERIFIED \u2014 NYM SUCCESS)' : 'over clearnet baseline (not mixnet-verified)'}: ${results.logQuery.matchCount} matching WBNB log(s) found scanning the latest 100 blocks (${results.logQuery.fromBlock.toLocaleString()}\u2013${results.logQuery.toBlock.toLocaleString()}) \u2014 a block-range scan, not the latest 100 matching entries${results.logQuery.latestLogBlock != null ? `; latest matching log at block ${results.logQuery.latestLogBlock.toLocaleString()}` : ''}. On-chain log lookup, not an explorer.`);
   if (results.ip) parts.push(`Destinations see source IP ${results.ip}.`);
   if (!parts.length) parts.push('No flow returned data. See the flow log for what failed.');
   return `${parts.join(' ')} Fetched ${route}. Method: deterministic baseline (LLM flow F3 not configured in v0).`;

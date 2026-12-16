@@ -118,8 +118,8 @@ export const FLOWS = [
     // bodies are logged invalid-response, never counted verified.
     // Two requests per run, both logged as F5: eth_blockNumber to
     // anchor the range, then eth_getLogs for [latest-100, latest].
-    name: 'BNB Chain Testnet log query \u00b7 Nym-routed',
-    purpose: 'Shielded eth_getLogs on-chain log lookup (not an explorer): WBNB testnet contract logs over the latest 100 blocks, query range + match count shown; verified only after a successful Nym-routed query (3-endpoint public RPC fallback chain, every attempt logged)',
+    name: 'BNB Chain Testnet event log query',
+    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks (a block range, not the latest 100 matching log entries) for WBNB testnet contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (3-endpoint public RPC fallback chain, every attempt logged)',
     host: 'bsc-testnet-rpc.publicnode.com (+ 2 fallbacks)',
     url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [

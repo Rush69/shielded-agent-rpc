@@ -59,7 +59,9 @@ test('tunnel microcopy states shielding honestly per state', () => {
   assert.equal(TUNNEL_COPY.idle, 'Tunnel idle · no request is using Nym');
   assert.equal(TUNNEL_COPY.connecting, 'Connecting to Nym · shielded request not sent yet');
   assert.equal(TUNNEL_COPY.ready, 'Nym route ready · next request will be shielded');
-  assert.equal(TUNNEL_COPY.failed, 'Nym connection failed · request not shielded. Retry or choose clearnet');
+  assert.match(TUNNEL_COPY.failed, /no clearnet fallback/);
+  assert.match(TUNNEL_COPY.degraded, /degraded.*no clearnet fallback/);
+  assert.match(TUNNEL_COPY.recovering, /Recovering.*no clearnet fallback/);
 });
 
 test('report counts declared/configured/verified separately', () => {
@@ -138,7 +140,10 @@ test('extractBnbUsd normalizes provider shapes, rejects junk', () => {
   assert.equal(byId.F5.validate({ result: [] }), true);
   assert.equal(byId.F5.validate({ result: [{ blockNumber: '0x8de6659', address: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' }] }), true);
   assert.equal(byId.F5.validate({ result: [{ nope: 1 }] }), false);
-  assert.match(byId.F5.name, /BNB Chain Testnet log query/);
+  assert.match(byId.F5.name, /BNB Chain Testnet event log query/);
+  assert.match(byId.F5.purpose, /executed via Nym mixnet/);
+  assert.match(byId.F5.purpose, /latest 100 blocks \(a block range, not the latest 100 matching log entries\)/);
+  assert.match(byId.F5.purpose, /VERIFIED .* only after a successful mixnet eth_getLogs/);
   assert.match(byId.F5.purpose, /not an explorer/);
 });
 
@@ -244,7 +249,7 @@ test('F5 runFlow anchors range then eth_getLogs, summary shows range+count', asy
     const r = await runFlow('F5', { mode: 'clearnet' });
     assert.equal(bodies[0].method, 'eth_blockNumber');
     assert.equal(bodies[1].method, 'eth_getLogs');
-    assert.equal(bodies[1].params[0].fromBlock, '0x0');
+    assert.equal(bodies[1].params[0].fromBlock, '0x1'); // inclusive [1,100] = exactly latest 100 blocks
     assert.equal(bodies[1].params[0].toBlock, '0x64');
     assert.equal(bodies[1].params[0].address, '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd');
     assert.equal(r.logQuery.matchCount, 2);
@@ -252,7 +257,89 @@ test('F5 runFlow anchors range then eth_getLogs, summary shows range+count', asy
     assert.equal(r.entries.length, 2);
     assert.ok(r.entries.every((e) => e.flowId === 'F5' && e.status === 'ok'));
     const s = summarize('wallet-summary', r, 'shielded');
-    assert.match(s, /F5 log query: 2 WBNB contract log/);
+    assert.match(s, /F5 event log query executed via Nym mixnet \(VERIFIED/);
+    assert.match(s, /2 matching WBNB log\(s\) found scanning the latest 100 blocks/);
+    assert.match(s, /not the latest 100 matching entries/);
     assert.match(s, /not an explorer/);
   } finally { globalThis.fetch = orig; }
+});
+
+import { ensureTunnel, getTunnelState, getTunnelGeneration, markTunnelDegraded, retryDelayMs, isStaleGeneration } from '../src/gateway.js';
+import { isVerifiedEntry } from '../src/report.js';
+
+test('bounded retry jitter stays within caps', () => {
+  assert.equal(retryDelayMs(0, () => 0), 500);
+  assert.equal(retryDelayMs(1, () => 0), 1000);
+  assert.equal(retryDelayMs(2, () => 0), 2000);
+  assert.equal(retryDelayMs(9, () => 0), 4000);
+  assert.ok(retryDelayMs(9, () => 0.999) < 4500);
+  assert.equal(isStaleGeneration(1, 2), true);
+  assert.equal(isStaleGeneration(2, 2), false);
+});
+
+test('F5 anchor alone never verifies; log-query success does', () => {
+  const anchor = { kind: 'flow', flowId: 'F5', route: 'shielded', status: 'ok', evidence: 'anchor', latencyMs: 1 };
+  const query = { ...anchor, evidence: 'log-query' };
+  assert.equal(isVerifiedEntry(anchor), false);
+  assert.equal(isVerifiedEntry(query), true);
+  assert.equal(proofFromLog([anchor]).verifiedShieldedFlows, 0);
+  assert.equal(proofFromLog([anchor, query]).verifiedShieldedFlows, 1);
+});
+
+test('single-flight tunnel, generation guard, degraded, repeatable F1, no clearnet fallback', async () => {
+  let setups = 0;
+  let behavior = 'ok';
+  const setup = async () => {
+    setups += 1;
+    await new Promise((r) => setTimeout(r, 30));
+    return {
+      mixFetch: async () => {
+        if (behavior === 'timeout') throw new Error('operation timed out');
+        return { ok: true, status: 200, text: async () => JSON.stringify({ result: '0x123' }) };
+      },
+      disconnectMixTunnel: async () => {},
+    };
+  };
+  // Five concurrent connects share ONE setup.
+  const rs = await Promise.all(Array.from({ length: 5 }, () => ensureTunnel(null, { setup })));
+  assert.ok(rs.every(Boolean));
+  assert.equal(setups, 1);
+  assert.equal(getTunnelState(), 'ready');
+  const gen1 = getTunnelGeneration();
+
+  // Repeatable F1 shielded request, generation-tagged.
+  for (let k = 0; k < 2; k += 1) {
+    const { entry } = await shieldedRequest('F1', { tunnelSetup: setup });
+    assert.equal(entry.status, 'ok');
+    assert.equal(entry.route, 'shielded');
+    assert.equal(entry.generation, gen1);
+  }
+
+  // Timeout on current generation degrades; stale gen cannot.
+  assert.equal(markTunnelDegraded(gen1), true);
+  assert.equal(getTunnelState(), 'degraded');
+  // Concurrent recovery is single-flight too.
+  const rec = await Promise.all(Array.from({ length: 5 }, () => ensureTunnel(null, { rebuild: true, setup })));
+  assert.ok(rec.every(Boolean));
+  assert.equal(setups, 2);
+  assert.equal(getTunnelState(), 'ready');
+  const gen2 = getTunnelGeneration();
+  assert.ok(gen2 > gen1);
+  assert.equal(markTunnelDegraded(gen1), false);
+  assert.equal(getTunnelState(), 'ready');
+  // Stale failure requesting rebuild after recovery: no-op.
+  assert.equal(await ensureTunnel(null, { rebuild: true, forGeneration: gen1, setup }), true);
+  assert.equal(setups, 2);
+
+  // Whole-chain timeout: bounded retry on fresh tunnel, ends
+  // degraded, and never falls back to clearnet.
+  behavior = 'timeout';
+  const before = getLog().length;
+  const { entry, data } = await shieldedRequest('F1', { tunnelSetup: setup });
+  assert.equal(entry.status, 'failed');
+  assert.equal(data, null);
+  assert.equal(getTunnelState(), 'degraded');
+  const added = getLog().slice(before).filter((e) => e.kind === 'flow');
+  assert.equal(added.length, 4); // 3 endpoints + 1 fresh-tunnel retry
+  assert.ok(added.every((e) => e.route === 'shielded'));
 });

@@ -81,7 +81,7 @@ function renderFailure(entry) {
     const retryNote = attempt && Number(attempt[1]) < Number(attempt[2])
       ? `Fallback retry ${Number(attempt[1]) + 1}/${attempt[2]} runs automatically — watch the stage above.`
       : attempt
-        ? 'All declared fallback endpoints failed this run. Retry, or choose the labelled clearnet baseline.'
+        ? 'All declared fallback endpoints failed this run. No clearnet fallback was used. Retry the shielded request — recovery is single-flight and bounded.'
         : 'See the flow log and Routing Report for the full evidence.';
     banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId || entry.kind)} ${escapeHtml(entry.route)} failed</strong>
       · ${(entry.latencyMs / 1000).toFixed(1)}s<br>
@@ -187,6 +187,9 @@ async function runTask(task) {
   } finally {
     endWait();
     setBusy(false);
+    // F1/chain-status is repeatable by design: same button, same
+    // shielded route, fresh evidence each run (demo re-runs included).
+    $('primary-send').textContent = 'Send shielded request again';
   }
   const el = $('task-result');
   el.textContent = signal.aborted ? 'Cancelled. Note: a request already inside the tunnel runs to completion; its result is discarded.' : summarize(task.id, results, mode);
@@ -245,7 +248,7 @@ const secs = (ms) => (ms != null ? `${(ms / 1000).toFixed(1)}s` : '—');
 
 function flowStatus(f) {
   if (f.notConfigured) return { label: 'Not configured', cls: 'st-muted' };
-  if (f.verified) return { label: '✓ Verified via mixnet', cls: 'st-ok' };
+  if (f.verified) return { label: '✓ Verified — executed via Nym mixnet', cls: 'st-ok' };
   if (f.lastStatus === 'not-run') return { label: 'Not run', cls: 'st-muted' };
   return { label: `✗ Last run: ${f.lastStatus}`, cls: 'st-bad' };
 }
