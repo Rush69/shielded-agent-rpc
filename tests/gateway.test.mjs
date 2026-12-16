@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
 import { shieldedRequest, getLog } from '../src/gateway.js';
-import { buildReport } from '../src/report.js';
+import { buildReport, proofFromLog } from '../src/report.js';
 
 test('registry declares 5 flows, 4 configured, 2 exceptions', () => {
   assert.equal(FLOWS.length, 5);
@@ -69,4 +69,35 @@ test('report counts declared/configured/verified separately', () => {
   assert.equal(r.coverage.verifiedFlows, 0);
   assert.ok(r.flows.every((f) => f.verified === false));
   assert.ok(r.flows.every((f) => 'lastShieldedMs' in f && 'purpose' in f));
+});
+
+test('proof derives from shared log: Leak Audit success is proof', () => {
+  // Regression (Today): Proof said "No proof yet" above a Flow log with
+  // successful F4 runs because only Console tasks updated it.
+  const empty = proofFromLog([]);
+  assert.equal(empty.hasProof, false);
+  const leakOnly = proofFromLog([
+    { kind: 'flow', flowId: 'F4', route: 'clearnet', status: 'ok', latencyMs: 400 },
+    { kind: 'flow', flowId: 'F4', route: 'shielded', status: 'ok', latencyMs: 19300 },
+  ]);
+  assert.equal(leakOnly.hasProof, true);
+  assert.equal(leakOnly.verifiedShieldedFlows, 1);
+  assert.deepEqual(leakOnly.verifiedFlowIds, ['F4']);
+  assert.equal(leakOnly.latestFailed, false);
+  const failed = proofFromLog([
+    { kind: 'flow', flowId: 'F4', route: 'shielded', status: 'failed', latencyMs: 24000 },
+  ]);
+  assert.equal(failed.hasProof, true);
+  assert.equal(failed.verifiedShieldedFlows, 0);
+  assert.equal(failed.latestFailed, true);
+});
+
+test('report pending keeps F5, bypass and F3 visible; narrow claim', () => {
+  const r = buildReport();
+  const ids = r.pending.map((p) => p.id);
+  assert.ok(ids.includes('F5'));
+  assert.ok(ids.includes('bypass'));
+  assert.ok(ids.includes('F3'));
+  assert.match(r.claim, /do not prove every possible request is leak-free/);
+  assert.ok(r.flows.every((f) => 'lastObserved' in f && Array.isArray(f.observations)));
 });

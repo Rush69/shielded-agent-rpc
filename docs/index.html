@@ -44,8 +44,8 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-DMM7c-UH.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DcIlJ2fG.css">
+  <script type="module" crossorigin src="./assets/index-B5s5Q4Ts.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dc3pr_vn.css">
 </head>
 <body>
 <header class="topbar">
@@ -95,6 +95,7 @@
       <p class="section-label" style="margin-top:0">Proof</p>
       <p id="proof-empty" class="empty-state">No proof yet. Send a shielded
       request and the result — including any failure — appears here.</p>
+      <div id="proof-summary" class="hidden"></div>
       <p id="task-result" class="result hidden"></p>
     </div>
 
@@ -134,7 +135,9 @@
   <section id="tab-report" class="tab">
     <div class="card">
       <h2>Routing Report</h2>
-      <p class="coverage"><span id="coverage-score">0/4</span> configured flows verified shielded</p>
+      <p class="coverage"><span id="coverage-score">0 shielded flows verified</span></p>
+      <p class="muted" id="coverage-sub">of 4 configured</p>
+      <div id="report-pending" class="pending-box hidden"></div>
       <div class="count-row" aria-label="Flow counts">
         <div class="count"><strong id="count-declared">5</strong><span>Declared</span></div>
         <div class="count"><strong id="count-configured">4</strong><span>Configured</span></div>

@@ -10,6 +10,26 @@ function median(nums) {
   return s[Math.floor(s.length / 2)];
 }
 
+// Shared proof state (Today review): Console Proof, Flow log and Routing
+// Report all derive from the same gateway log, so they can never
+// contradict each other (e.g. "No proof yet" above successful flows
+// from a Leak Audit run). Pure function of the log — unit-testable.
+export function proofFromLog(log) {
+  const flowEntries = log.filter((e) => e.kind === 'flow');
+  const verified = new Set(
+    flowEntries.filter((e) => e.route === 'shielded' && e.status === 'ok').map((e) => e.flowId),
+  );
+  const latest = [...flowEntries].reverse().slice(0, 4);
+  return {
+    hasProof: flowEntries.length > 0,
+    verifiedShieldedFlows: verified.size,
+    verifiedFlowIds: [...verified].sort(),
+    latest,
+    latestFailed: latest[0]?.status === 'failed',
+    anyOk: flowEntries.some((e) => e.status === 'ok'),
+  };
+}
+
 export function buildReport() {
   const log = getLog();
   const flowRuns = log.filter((e) => e.kind === 'flow');
@@ -34,6 +54,10 @@ export function buildReport() {
       lastStatus: lastShielded?.status ?? 'not-run',
       lastShieldedMs: lastShielded?.latencyMs ?? null,
       lastAt: lastShielded?.at ?? null,
+      // Observed endpoint/result of the most recent run on either route,
+      // so the card shows evidence, not just the declared destination.
+      lastObserved: [...shielded, ...clearnet].sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null,
+      observations: flowRuns.filter((e) => e.flowId === f.id),
     };
   });
   const configured = flows.filter((f) => !f.notConfigured);
@@ -41,9 +65,27 @@ export function buildReport() {
   const bypass = log.filter((e) => e.kind === 'bypass-test').at(-1) || null;
   const bypassAttempts = log.filter((e) => e.kind === 'bypass-attempt').length;
 
+  // Pending work stays visible (Today review): unverified configured
+  // flows (incl. F5), the bypass check until it is proven blocked, and
+  // F3 not-configured. Never buried behind a green aggregate.
+  const pending = [
+    ...configured.filter((f) => !f.verified).map((f) => ({
+      id: f.id, label: `${f.id} ${f.name}`, status: f.lastStatus === 'not-run' ? 'not run yet' : `last shielded run: ${f.lastStatus}`,
+    })),
+    ...(bypass?.status === 'blocked' ? [] : [{
+      id: 'bypass', label: 'Bypass test (CSP block proof)',
+      status: bypass ? bypass.status : 'not run yet',
+    }]),
+    ...flows.filter((f) => f.notConfigured).map((f) => ({
+      id: f.id, label: `${f.id} ${f.name}`, status: 'not configured in v0',
+    })),
+  ];
+
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.1.3',
+    version: '0.2.1',
+    claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
+    pending,
     generatedAt: new Date().toISOString(),
     network: 'BSC testnet (chain 97)',
     coverage: {

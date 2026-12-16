@@ -120,7 +120,17 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
   border: 1px dashed var(--border); border-radius: var(--radius-sm);
   padding: 12px 14px; color: var(--muted); font-size: 14px; margin: 0;
 }
-.result { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.result { margin: 10px 0 0; line-height: 1.55; overflow-wrap: anywhere; }
+.proof-head { font-size: 18px; font-weight: 800; color: var(--shield); margin: 0 0 6px; }
+.proof-latest {
+  list-style: none; padding: 0; margin: 0 0 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px; line-height: 1.5; color: var(--muted);
+}
+.proof-latest li { padding: 4px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.proof-latest li:last-child { border-bottom: none; }
+.proof-latest .ok { color: var(--shield); }
+.proof-latest .bad { color: var(--danger); font-weight: 700; }
 .failure-banner {
   border: 1px solid var(--danger); border-radius: var(--radius);
   background: rgba(255, 129, 121, .08); padding: 12px 14px; margin: 12px 0;
@@ -185,7 +195,22 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
 .st-muted { color: var(--muted); }
 .flow-meta { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
 .flow-card details { margin-top: 6px; }
-.flow-card summary { cursor: pointer; color: var(--bnb); font-size: 13px; padding: 6px 0; }
+.flow-card summary, #report-body > details > summary { cursor: pointer; color: var(--bnb); font-size: 13px; padding: 6px 0; }
+.flow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 10px 0 0; }
+.flow-grid dt { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.flow-grid dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.pending-box {
+  border: 1px dashed var(--bnb); border-radius: var(--radius);
+  background: rgba(240, 185, 11, .06); padding: 12px 14px; margin: 12px 0;
+}
+.pending-list { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; }
+.trace {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; line-height: 1.5; color: var(--muted);
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 10px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 320px; overflow-y: auto;
+}
 
 /* Threat model summary chips: not color alone, labels carry meaning. */
 .boundary { display: grid; gap: 8px; margin: 12px 0; }

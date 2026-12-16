@@ -1,7 +1,7 @@
 import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS } from './flows.js';
 import { installLeakGuard, bypassTest, onLog, getTunnelState, onTunnelState, TUNNEL_COPY } from './gateway.js';
-import { buildReport, downloadReport } from './report.js';
+import { buildReport, downloadReport, proofFromLog } from './report.js';
 
 installLeakGuard();
 
@@ -93,11 +93,36 @@ function renderFailure(entry) {
     banner.innerHTML = '';
   }
 }
+// Proof derives from the same gateway log as the Flow log and Routing
+// Report (shared state). Any run — Console task, Leak Audit, full
+// report — updates Proof immediately; it can never say "No proof yet"
+// above successful flows.
+function renderProof() {
+  const proof = proofFromLog(lastLog);
+  const hasTaskResult = !$('task-result').classList.contains('hidden');
+  $('proof-empty').classList.toggle('hidden', proof.hasProof || hasTaskResult);
+  const summary = $('proof-summary');
+  summary.classList.toggle('hidden', !proof.hasProof);
+  if (proof.hasProof) {
+    const n = proof.verifiedShieldedFlows;
+    summary.innerHTML = `
+      <p class="proof-head">${n} shielded flow${n === 1 ? '' : 's'} verified${proof.verifiedFlowIds.length ? ` (${proof.verifiedFlowIds.join(', ')})` : ''}</p>
+      <ul class="proof-latest">${proof.latest.map((e) => `
+        <li><span class="${e.status === 'ok' ? 'ok' : e.status === 'failed' ? 'bad' : ''}">${escapeHtml(e.flowId)} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
+        · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`).join('')}
+      </ul>
+      <p class="meta">Same evidence as the Flow log and Routing Report. Verified = a successful mixnet request this session; it does not prove every possible request is leak-free.</p>`;
+  }
+  $('proof-card').classList.toggle('has-failure', proof.latestFailed);
+  $('proof-card').classList.toggle('has-result', proof.anyOk && !proof.latestFailed);
+}
+
 onLog((entry, log) => {
   renderTunnel();
   lastLog = log;
   renderLog();
   renderFailure(entry);
+  renderProof();
 });
 
 // Legible wait state: stage + elapsed + cancel, no fake progress bar.
@@ -166,10 +191,7 @@ async function runTask(task) {
   const el = $('task-result');
   el.textContent = signal.aborted ? 'Cancelled. Note: a request already inside the tunnel runs to completion; its result is discarded.' : summarize(task.id, results, mode);
   el.classList.remove('hidden');
-  $('proof-empty').classList.add('hidden');
-  const failed = allEntries.some((e) => e.status === 'failed');
-  $('proof-card').classList.toggle('has-failure', failed);
-  $('proof-card').classList.toggle('has-result', !failed && !signal.aborted);
+  renderProof();
 }
 
 // Primary CTA: one obvious first action. Always shielded, whatever the
@@ -231,38 +253,60 @@ function flowStatus(f) {
 // Mobile flow cards (GPT + Today): one card per flow, status prominent,
 // clearnet comparison + technical detail behind tap-to-expand. No table,
 // no horizontal overflow at 390px.
+const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
+
 function renderReport() {
   const r = buildReport();
-  $('coverage-score').textContent = `${r.coverage.verifiedFlows}/${r.coverage.configuredFlows}`;
+  const n = r.coverage.verifiedFlows;
+  // Lead with the verified count (Today hierarchy), narrow claim under it.
+  $('coverage-score').textContent = `${n} shielded flow${n === 1 ? '' : 's'} verified`;
+  $('coverage-sub').textContent = `of ${r.coverage.configuredFlows} configured · ${r.claim}`;
   $('count-declared').textContent = r.coverage.declaredFlows;
   $('count-configured').textContent = r.coverage.configuredFlows;
   $('count-verified').textContent = r.coverage.verifiedFlows;
+  const pending = $('report-pending');
+  pending.classList.toggle('hidden', r.pending.length === 0);
+  pending.innerHTML = r.pending.length ? `
+    <p class="section-label" style="margin-top:0">Pending — not yet evidence</p>
+    <ul class="pending-list">${r.pending.map((p) => `<li><strong>${escapeHtml(p.label)}</strong> · ${escapeHtml(p.status)}</li>`).join('')}</ul>` : '';
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);
+    const obs = f.lastObserved;
+    const trace = f.observations.length
+      ? f.observations.map((e) => `${fmtTime(e.at)} · ${e.route} · ${e.status} · ${secs(e.latencyMs)} · ${e.detail || ''}`).join('\n')
+      : 'No runs this session.';
     return `<article class="flow-card">
       <div class="flow-head">
         <h3>${f.id} · ${f.name}</h3>
         <span class="flow-status ${st.cls}">${st.label}</span>
       </div>
-      <p class="flow-meta">Route: ${f.declaredRoute}${f.notConfigured ? ' (not configured)' : ''}
-        · Last shielded: ${secs(f.lastShieldedMs)}
-        · Mixnet median: ${secs(f.medianShieldedMs)}</p>
+      <dl class="flow-grid">
+        <div><dt>Route</dt><dd>${obs ? escapeHtml(obs.route) : `${f.declaredRoute} (declared)`}</dd></div>
+        <div><dt>Endpoint</dt><dd class="mono">${escapeHtml(obs?.detail || f.host)}</dd></div>
+        <div><dt>Observed result</dt><dd>${obs ? escapeHtml(obs.status) : 'not run'}</dd></div>
+        <div><dt>Latency</dt><dd>${obs ? secs(obs.latencyMs) : '—'}${f.medianShieldedMs != null ? ` · mixnet median ${secs(f.medianShieldedMs)}` : ''}</dd></div>
+        <div><dt>Timestamp</dt><dd>${fmtTime(obs?.at)}</dd></div>
+      </dl>
       <details>
-        <summary>Clearnet comparison + details</summary>
+        <summary>Trace + JSON</summary>
+        <pre class="trace">${escapeHtml(trace)}</pre>
         <p class="flow-meta">Clearnet median: ${secs(f.medianClearnetMs)}
           · Shielded runs: ${f.shieldedOk}/${f.shieldedRuns} ok
           · Clearnet runs: ${f.clearnetRuns}</p>
-        <p class="flow-meta mono">${f.host}</p>
-        <p class="flow-meta">${f.purpose}</p>
-        ${f.lastAt ? `<p class="flow-meta">Last shielded run: ${f.lastAt}</p>` : ''}
+        <p class="flow-meta">${escapeHtml(f.purpose)}</p>
+        <pre class="trace">${escapeHtml(JSON.stringify({ ...f, observations: undefined }, null, 2))}</pre>
       </details>
     </article>`;
   }).join('');
   $('report-body').innerHTML = `
     <div class="flow-cards">${cards}</div>
-    <p class="muted">Bypass check: <strong>${r.bypassCheck.status}</strong>${r.bypassCheck.detail ? ` — ${r.bypassCheck.detail}` : ''}
+    <p class="muted">Bypass check: <strong>${r.bypassCheck.status}</strong>${r.bypassCheck.detail ? ` — ${escapeHtml(r.bypassCheck.detail)}` : ''}
     Detected direct attempts: ${r.bypassCheck.detectedAttempts}.</p>
-    <p class="muted">Exceptions declared: ${r.exceptions.map((e) => `${e.id} ${e.name} (${e.route})`).join('; ')}.</p>`;
+    <p class="muted">Exceptions declared: ${r.exceptions.map((e) => `${e.id} ${e.name} (${e.route})`).join('; ')}.</p>
+    <details>
+      <summary>Full report JSON</summary>
+      <pre class="trace">${escapeHtml(JSON.stringify(r, null, 2))}</pre>
+    </details>`;
 }
 $('report-run').addEventListener('click', async () => {
   setBusy(true);
@@ -290,6 +334,7 @@ $('bypass-run').addEventListener('click', async () => {
 });
 
 renderTunnel();
+renderProof();
 renderReport();
 const initialTab = location.hash.replace('#', '');
 if (['console', 'leak', 'report', 'threat'].includes(initialTab)) activateTab(initialTab);
