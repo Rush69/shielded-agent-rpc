@@ -327,3 +327,6 @@ no private keys. Sample addresses/contracts are public read-only.
 
 ## Status v0.4.2 (16 Dec 2026) — mobile overflow fix
 - Threat Model text clipped at left edge on phone (video 23:45): page wider than viewport. CSS now clips horizontal overflow, wraps long tokens anywhere in cards/lists/boundary rows, lets flex/grid children shrink (min-width:0), wraps buttons, fixed-layout latency table.
+
+## Status v0.4.3 (16 Dec 2026) — no zoom
+- Viewport maximum-scale=1, user-scalable=no + touch-action: manipulation (like CurveNest), on top of v0.4.2 mobile overflow fix.

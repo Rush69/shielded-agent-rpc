@@ -323,3 +323,8 @@ code { overflow-wrap: anywhere; word-break: break-word; }
 .latency-table th, .latency-table td { overflow-wrap: anywhere; }
 .trace, .recorded-box, .pending-box, .failure-banner { max-width: 100%; }
 img, svg, video { max-width: 100%; }
+
+/* v0.4.3 no zoom in/out (Rico, like CurveNest): viewport locks scale,
+   touch-action manipulation kills double-tap zoom delay/zoom. */
+html, body { touch-action: manipulation; }
+button, a, summary, input, select, textarea { touch-action: manipulation; }
