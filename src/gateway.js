@@ -200,12 +200,13 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
         // Disconnect is best-effort and capped: a dead exit must
         // not hang recovery. The old module instance is abandoned
         // either way; setup below runs on a fresh one.
+        let disconnectTimer;
         try {
           await Promise.race([
             disconnectFn?.(),
-            new Promise((resolve) => setTimeout(resolve, disconnectTimeoutMs)),
+            new Promise((resolve) => { disconnectTimer = setTimeout(resolve, disconnectTimeoutMs); }),
           ]);
-        } catch { /* setup below is the test */ }
+        } catch { /* setup below is the test */ } finally { clearTimeout(disconnectTimer); }
         mixFetchFn = null;
         disconnectFn = null;
         emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'rebuilding', latencyMs: 0, at: new Date().toISOString(), generation, detail: `Tunnel rebuild, generation ${generation}, fresh WASM module instance (setupMixTunnel is once-only per instance; declared infrastructure exception)` });
@@ -240,11 +241,19 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
             try {
               mod = loadModule ? await loadModule(serial) : await loadFreshMixModule(serial);
               onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
-              await Promise.race([
-                mod.setupMixTunnel({ forceTls: true }),
-                new Promise((_, reject) => setTimeout(
-                  () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000)),
-              ]);
+              // Clear the 60s timer when setup settles: an uncleared
+              // timer kept the test process alive ~60s after all
+              // tests passed (audit 2026-12-17).
+              let setupTimer;
+              try {
+                await Promise.race([
+                  mod.setupMixTunnel({ forceTls: true }),
+                  new Promise((_, reject) => {
+                    setupTimer = setTimeout(
+                      () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000);
+                  }),
+                ]);
+              } finally { clearTimeout(setupTimer); }
             } finally { insideGateway = false; }
             // Only a successful setup installs its functions; a
             // failed instance is discarded, never reused.
@@ -287,7 +296,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   if (!flow) throw new Error(`Undeclared flow: ${flowId}`);
   if (flow.notConfigured || !flow.url) {
     const entry = {
-      kind: 'flow', flowId, route: mode, status: 'not-configured',
+      kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'not-configured',
       latencyMs: 0, at: new Date().toISOString(),
       detail: 'No LLM endpoint/key bundled in v0. Baseline planner used instead.',
     };
@@ -325,7 +334,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
     if (signal?.aborted) {
-      lastEntry = { kind: 'flow', flowId, route: mode, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending`, evidence };
+      lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending`, evidence };
       emit(lastEntry);
       return { entry: lastEntry, data: null };
     }
@@ -336,7 +345,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       const delay = retryDelayMs(i - 1);
       onStage?.(`Bounded retry in ${(delay / 1000).toFixed(1)}s via fallback ${ep.host}${attemptLabel} · no clearnet fallback`);
       try { await sleep(delay, signal); } catch {
-        lastEntry = { kind: 'flow', flowId, route: mode, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff`, evidence };
+        lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff`, evidence };
         emit(lastEntry);
         return { entry: lastEntry, data: null };
       }
@@ -344,7 +353,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
       if (plan[i].pauseMs) {
         try { await sleep(plan[i].pauseMs, signal); } catch {
-          lastEntry = { kind: 'flow', flowId, route: mode, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause`, evidence };
+          lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause`, evidence };
           emit(lastEntry);
           return { entry: lastEntry, data: null };
         }
@@ -404,7 +413,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       const stale = mode === 'shielded' && isStaleGeneration(attemptGeneration, tunnelGeneration);
       if (timedOut && mode === 'shielded') markTunnelDegraded(attemptGeneration);
       lastEntry = {
-        kind: 'flow', flowId, route: mode,
+        kind: 'flow', flowId, route: mode, network: getNetwork().id,
         status: signal?.aborted ? 'cancelled' : 'failed',
         latencyMs: Date.now() - started, at: new Date().toISOString(),
         generation: attemptGeneration, evidence,
@@ -424,7 +433,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     try { data = JSON.parse(text); } catch { /* keep text */ }
     const valid = !flow.validate || flow.validate(data);
     lastEntry = {
-      kind: 'flow', flowId, route: mode,
+      kind: 'flow', flowId, route: mode, network: getNetwork().id,
       status: !response.ok ? `http-${response.status}` : valid ? 'ok' : 'invalid-response',
       httpStatus: response.status,
       latencyMs: Date.now() - started, at: new Date().toISOString(),

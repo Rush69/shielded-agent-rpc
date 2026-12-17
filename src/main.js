@@ -83,8 +83,8 @@ function renderNetwork() {
       : '▶ Judge demo — run full proof (BSC testnet)';
   }
 }
-$('net-testnet').addEventListener('click', () => { setNetwork('testnet'); renderNetwork(); renderReport(); });
-$('net-mainnet').addEventListener('click', () => { setNetwork('mainnet'); renderNetwork(); renderReport(); });
+$('net-testnet').addEventListener('click', () => { setNetwork('testnet'); renderNetwork(); renderProof(); renderReport(); });
+$('net-mainnet').addEventListener('click', () => { setNetwork('mainnet'); renderNetwork(); renderProof(); renderReport(); });
 
 // Tunnel pill + flow log
 function renderTunnel() {
@@ -151,10 +151,20 @@ function renderFailure(entry) {
         <button id="banner-retry" class="btn btn-primary">${RETRY_LABEL}</button>
         <button id="banner-recorded" class="btn">See recorded evidence</button>
       </div>`;
-    $('banner-retry').addEventListener('click', () => { armFreshGateway(); $('primary-send').click(); });
+    // Guard: banner can appear mid-run (fallback attempt failed);
+    // arming fresh-gateway then would rebuild mid-run, and clicking
+    // a disabled primary-send is a no-op (audit 2026-12-17).
+    $('banner-retry').addEventListener('click', () => {
+      if (abort || $('primary-send').disabled) return;
+      armFreshGateway(); $('primary-send').click();
+    });
     $('banner-recorded').addEventListener('click', () => document.querySelector('[data-tab="report"]').click());
     banner.classList.remove('hidden');
-  } else if (entry.status === 'ok' && entry.flowId && entry.flowId === bannerFlow) {
+  } else if ((entry.status === 'ok' && entry.flowId
+      && (entry.flowId === bannerFlow || bannerFlow === 'X2'))
+    || (entry.kind === 'tunnel' && entry.status === 'ready' && bannerFlow === 'X2')) {
+    // A tunnel-failure banner (X2) must clear once the route
+    // recovers and a flow succeeds — it previously stuck forever.
     bannerFlow = null;
     banner.classList.add('hidden');
     banner.innerHTML = '';
@@ -287,7 +297,7 @@ function flowDone(id, entries) {
 
 // One request at a time: disable competing actions while a run is active.
 function setBusy(busy) {
-  for (const id of ['primary-send', 'judge-demo', 'leak-run', 'report-run', 'bypass-run', 'net-testnet', 'net-mainnet', 'mode-shielded', 'mode-clearnet']) {
+  for (const id of ['primary-send', 'judge-demo', 'leak-run', 'report-run', 'bypass-run', 'lockdown-run', 'net-testnet', 'net-mainnet', 'mode-shielded', 'mode-clearnet']) {
     const el = $(id);
     if (el) el.disabled = busy;
   }
@@ -458,7 +468,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.12', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.13', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -505,6 +515,7 @@ const secs = (ms) => (ms != null ? `${(ms / 1000).toFixed(1)}s` : '—');
 function flowStatus(f) {
   if (f.notConfigured) return { label: 'Not configured', cls: 'st-muted' };
   if (f.verified) return { label: '✓ Verified via Nym', cls: 'st-ok' };
+  if (f.verifiedOtherNetwork) return { label: '◌ Verified on other network — pending here', cls: 'st-muted' };
   if (f.lastStatus === 'not-run') return { label: 'Not run', cls: 'st-muted' };
   return { label: `✗ Last run: ${f.lastStatus}`, cls: 'st-bad' };
 }
@@ -537,7 +548,9 @@ function renderRecorded() {
     </div>
     </details>`;
   $('recorded-live-retry').addEventListener('click', () => {
-    if (abort) return; // a live run is already going; never double-run
+    // Leak Audit runs without an abort controller; primary-send
+    // disabled is the busy signal there too. Never double-run.
+    if (abort || $('primary-send').disabled) return;
     armFreshGateway();
     document.querySelector('[data-tab="console"]').click();
     $('primary-send').click();
@@ -595,7 +608,7 @@ function renderReport() {
     <details class="report-section">
     <summary>Reliability history <span class="meta">${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs</span></summary>
     <p class="muted small">${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
-    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${x.passed}/${x.total} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>
+    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${escapeHtml(x.passed)}/${escapeHtml(x.total)} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>
     </details>`;
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);

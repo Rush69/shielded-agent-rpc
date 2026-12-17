@@ -161,6 +161,10 @@ export const FLOWS = [
     // same medicine as F1/F2/F5: one retry of the first endpoint
     // after a full tunnel rebuild if the whole chain times out.
     retryOnceOnTimeout: true,
+    // HTTP 200 with a challenge/garbage body is not IP evidence:
+    // without this, F4 counted verified while extractIp returned
+    // null (audit 2026-12-17). Only a parseable IP verifies F4.
+    validate: (d) => extractIp(d) != null,
     method: 'GET',
     route: 'mixnet',
   },
@@ -203,7 +207,8 @@ export const FLOWS = [
     // array of log objects. A JSON-RPC error body (e.g. -32005
     // limit exceeded) is neither — HTTP 200 alone never verifies.
     validate: (d) => (typeof d?.result === 'string' && /^0x[0-9a-fA-F]+$/.test(d.result))
-      || (Array.isArray(d?.result) && d.result.every((l) => typeof l?.blockNumber === 'string' && typeof l?.address === 'string')),
+      || (Array.isArray(d?.result) && d.result.every((l) => /^0x[0-9a-fA-F]+$/.test(l?.blockNumber || '')
+        && /^0x[0-9a-fA-F]{40}$/.test(l?.address || ''))),
     method: 'POST',
     route: 'mixnet',
   },
@@ -258,7 +263,12 @@ export function extractIp(data) {
   if (typeof candidate !== 'string') return null;
   const v4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(candidate)
     && candidate.split('.').every((o) => Number(o) <= 255);
-  const v6 = /^[0-9a-fA-F:]+$/.test(candidate) && candidate.includes(':');
+  // Strict IPv6 via URL parser: a loose hex/colon regex accepted
+  // junk like '::::' and '1:2:3' as an IP (audit 2026-12-17).
+  let v6 = false;
+  if (candidate.includes(':')) {
+    try { v6 = new URL(`http://[${candidate}]`).hostname.length > 2; } catch { v6 = false; }
+  }
   return v4 || v6 ? candidate : null;
 }
 

@@ -689,7 +689,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.12');
+  assert.equal(buildReport().version, '0.4.13');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -754,7 +754,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.12');
+  assert.equal(buildReport().version, '0.4.13');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -790,5 +790,33 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.12');
+  assert.equal(buildReport().version, '0.4.13');
+});
+
+test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
+  const f4 = FLOWS.find((f) => f.id === 'F4');
+  assert.equal(f4.validate('<html>challenge</html>'), false);
+  assert.equal(f4.validate('85.17.180.103\n'), true);
+  assert.equal(extractIp('::::'), null);
+  assert.equal(extractIp('1:2:3'), null);
+  assert.equal(extractIp('2001:db8::1'), '2001:db8::1');
+  const check = judgeChecklist({
+    source: 'live', ip: {},
+    flows: [{ id: 'F1', attempted: true, shieldedOk: true, clearnetMs: 9000, shieldedMs: 1000 }],
+    bypass: {},
+  });
+  assert.equal(check.latencyRows[0].overhead, '-8.0s');
+  // Testnet F1/F5 success does not verify a mainnet-scoped report;
+  // network-independent F2 still counts.
+  const log = [
+    { kind: 'flow', flowId: 'F1', route: 'shielded', status: 'ok', network: 'testnet', latencyMs: 1, at: '2026-12-17T03:00:00Z' },
+    { kind: 'flow', flowId: 'F5', route: 'shielded', status: 'ok', network: 'testnet', evidence: 'log-query', latencyMs: 1, at: '2026-12-17T03:00:01Z' },
+    { kind: 'flow', flowId: 'F2', route: 'shielded', status: 'ok', network: 'testnet', latencyMs: 1, at: '2026-12-17T03:00:02Z' },
+  ];
+  assert.deepEqual(proofFromLog(log, 'mainnet').verifiedFlowIds, ['F2']);
+  assert.deepEqual(proofFromLog(log, 'testnet').verifiedFlowIds, ['F1', 'F2', 'F5']);
+  // Malformed log objects never verify F5 or produce NaN evidence.
+  const f5 = FLOWS.find((f) => f.id === 'F5');
+  assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
+  assert.equal(buildReport().version, '0.4.13');
 });

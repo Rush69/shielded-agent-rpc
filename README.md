@@ -395,3 +395,13 @@ no private keys. Sample addresses/contracts are public read-only.
   applyReportSummary() re-derives headline + counts + pending +
   flow-card status live on every log entry. Routing/CSP/flows/
   evidence logic unchanged.
+
+## Status v0.4.13 (17 Dec 2026) — audit fixes
+- F4 garbage/challenge bodies no longer count verified: only a parseable
+  IP verifies, and IPv6 validation is strict (junk like `::::` rejected).
+- F1/F5 verified evidence is network-scoped: testnet success does not
+  verify a mainnet-scoped Report headline (and vice versa); pending
+  labels say verified-on-other-network instead of a contradictory ok.
+- Judge latency overhead is signed honestly when clearnet is slower.
+- Failure-banner retry is inert mid-run; tunnel setup timer is cleared
+  on settle; F5 log validation requires hex block numbers and addresses.

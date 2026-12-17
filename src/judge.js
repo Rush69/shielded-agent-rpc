@@ -55,8 +55,10 @@ export function judgeChecklist(input) {
       clearnet: fmtMs(f.clearnetMs),
       shielded: fmtMs(f.shieldedMs),
       // Privacy cost is only claimed when both sides actually ran.
+      // Signed honestly: a retry-slowed clearnet baseline can be
+      // slower than Nym; '+-8.0s' is not a number (audit 2026-12-17).
       overhead: f.clearnetMs != null && f.shieldedMs != null
-        ? `+${((f.shieldedMs - f.clearnetMs) / 1000).toFixed(1)}s`
+        ? `${f.shieldedMs >= f.clearnetMs ? '+' : ''}${((f.shieldedMs - f.clearnetMs) / 1000).toFixed(1)}s`
         : '—',
     };
   });
