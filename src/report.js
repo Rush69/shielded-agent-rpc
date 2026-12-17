@@ -27,7 +27,10 @@ export function isVerifiedEntry(e) {
 
 export function proofFromLog(log) {
   const flowEntries = log.filter((e) => e.kind === 'flow');
-  const verified = new Set(flowEntries.filter(isVerifiedEntry).map((e) => e.flowId));
+  // Only declared flows count: an undeclared flowId in the log must
+  // never inflate the badge past the Report's covered-flow count.
+  const declared = new Set(FLOWS.map((f) => f.id));
+  const verified = new Set(flowEntries.filter(isVerifiedEntry).map((e) => e.flowId).filter((id) => declared.has(id)));
   const latest = [...flowEntries].reverse().slice(0, 4);
   return {
     hasProof: flowEntries.length > 0,
@@ -40,6 +43,12 @@ export function proofFromLog(log) {
 }
 
 export function buildReport(log = getLog()) {
+  // One proof object drives every number below: per-flow verified
+  // flags, pending list and coverage count all derive from it, so
+  // they cannot disagree with each other or with the header badge
+  // (phone 10:33: badge/headline 2/5, Verified(session) 3, pending
+  // still listing verified flows — three render moments mixed).
+  const proof = proofFromLog(log);
   const flowRuns = log.filter((e) => e.kind === 'flow');
   const flows = FLOWS.map((f) => {
     const shielded = flowRuns.filter((e) => e.flowId === f.id && e.route === 'shielded');
@@ -54,7 +63,7 @@ export function buildReport(log = getLog()) {
       host: f.host,
       declaredRoute: f.route,
       notConfigured: !!f.notConfigured,
-      verified: okShielded.length > 0,
+      verified: proof.verifiedFlowIds.includes(f.id),
       shieldedRuns: shielded.length,
       shieldedOk: okShielded.length,
       clearnetRuns: clearnet.length,
@@ -70,9 +79,6 @@ export function buildReport(log = getLog()) {
     };
   });
   const configured = flows.filter((f) => !f.notConfigured);
-  // Shared count: identical derivation to the header badge
-  // (proofFromLog in main.js), so badge and Report can never disagree.
-  const proof = proofFromLog(log);
   const covered = configured.filter((f) => proof.verifiedFlowIds.includes(f.id));
   const bypass = log.filter((e) => e.kind === 'bypass-test').at(-1) || null;
   const bypassAttempts = log.filter((e) => e.kind === 'bypass-attempt').length;
@@ -81,7 +87,7 @@ export function buildReport(log = getLog()) {
   // flows (incl. F5), the bypass check until it is proven blocked, and
   // F3 not-configured. Never buried behind a green aggregate.
   const pending = [
-    ...configured.filter((f) => !f.verified).map((f) => ({
+    ...configured.filter((f) => !proof.verifiedFlowIds.includes(f.id)).map((f) => ({
       id: f.id, label: `${f.plain} (${f.id})`, status: f.lastStatus === 'not-run' ? 'not run yet' : `last shielded run: ${f.lastStatus}`,
     })),
     ...(bypass?.status === 'blocked' ? [] : [{
@@ -93,7 +99,7 @@ export function buildReport(log = getLog()) {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.4.11',
+    version: '0.4.12',
     verifiedDefinition: 'Verified = at least one successful, response-validated shielded (mixnet) request for that flow in this session (F5: eth_getLogs response only, never its anchor). It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,

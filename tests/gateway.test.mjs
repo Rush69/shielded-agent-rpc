@@ -689,7 +689,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.11');
+  assert.equal(buildReport().version, '0.4.12');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -754,5 +754,41 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.11');
+  assert.equal(buildReport().version, '0.4.12');
+});
+
+test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
+  // Regression (phone 10:33 mainnet, mid-run Report): badge/headline
+  // 2/5, Verified(session) 3, pending still listing verified flows.
+  // Headline, counts, pending and flow flags must all come from the
+  // one proofFromLog result, re-applied on every log entry.
+  const log = [
+    { kind: 'flow', flowId: 'F1', route: 'shielded', status: 'ok', latencyMs: 800, at: '2026-12-17T03:33:22Z' },
+    { kind: 'flow', flowId: 'F2', route: 'clearnet', status: 'ok', latencyMs: 500, at: '2026-12-17T03:31:53Z' },
+    { kind: 'flow', flowId: 'F2', route: 'shielded', status: 'ok', latencyMs: 8400, at: '2026-12-17T03:33:31Z' },
+    { kind: 'flow', flowId: 'F4', route: 'clearnet', status: 'ok', latencyMs: 100, at: '2026-12-17T03:31:50Z' },
+    { kind: 'flow', flowId: 'F5', route: 'shielded', status: 'ok', latencyMs: 900, at: '2026-12-17T03:33:40Z', evidence: 'anchor' },
+    { kind: 'bypass-test', flowId: null, route: 'clearnet', status: 'blocked', latencyMs: 10, at: '2026-12-17T03:33:41Z', detail: 'CSP' },
+  ];
+  const proof = proofFromLog(log);
+  const r = buildReport(log);
+  assert.deepEqual(proof.verifiedFlowIds, ['F1', 'F2']);
+  assert.equal(r.coverage.verifiedFlows, proof.verifiedShieldedFlows);
+  assert.equal(r.coverage.verifiedFlows, 2);
+  // Pending = exactly the unverified configured flows; verified F1/F2
+  // and proven bypass never listed.
+  assert.deepEqual(r.pending.map((p) => p.id), ['F3', 'F4', 'F5']);
+  // Per-flow flags agree with the same proof.
+  for (const f of r.flows) assert.equal(f.verified, proof.verifiedFlowIds.includes(f.id), f.id);
+  // Undeclared flowIds never inflate the badge past Report coverage.
+  const stray = [...log, { kind: 'flow', flowId: 'X9', route: 'shielded', status: 'ok', latencyMs: 1, at: '2026-12-17T03:33:42Z' }];
+  assert.equal(proofFromLog(stray).verifiedShieldedFlows, 2);
+  assert.equal(buildReport(stray).coverage.verifiedFlows, 2);
+  // main.js: summary re-applied live on every log entry, all Report
+  // numbers written inside applyReportSummary from the one report.
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
+  assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
+  assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
+  assert.equal(buildReport().version, '0.4.12');
 });

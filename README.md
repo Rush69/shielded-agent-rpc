@@ -384,3 +384,14 @@ no private keys. Sample addresses/contracts are public read-only.
   proof" opens it). Threat headings are plain English (Protected /
   Not protected / Enforcement limits). Presentation only; routing,
   CSP, flows and evidence logic unchanged.
+
+## Status v0.4.12 (17 Dec 2026) — Report counts/pending same proof
+- Phone screenshot 10:33 mainnet mid-run: badge/headline 2/5,
+  Verified(session) 3, pending still listing verified flows — Report
+  elements refreshed at different moments (badge/headline per log
+  entry, pending/flow cards only on tab switch). Now one proof drives
+  per-flow verified flags, pending list and coverage count in
+  buildReport(), proof counts declared flows only, and
+  applyReportSummary() re-derives headline + counts + pending +
+  flow-card status live on every log entry. Routing/CSP/flows/
+  evidence logic unchanged.

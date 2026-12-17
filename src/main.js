@@ -175,13 +175,9 @@ function renderProof() {
     const n0 = proof.verifiedShieldedFlows;
     badge.textContent = `${n0 ? '✓ ' : ''}${n0}/${FLOWS.length} flows verified live this session`;
     badge.classList.toggle('pill-badge-ok', n0 > 0);
-    // Shared count: keep the Report headline in lockstep on every log
-    // entry, not only on tab switch (phone bug: badge 1/5, Report 0/5
-    // when Report was opened while a live run was still going).
-    const cov = $('coverage-score');
-    if (cov) cov.textContent = `${n0} of ${FLOWS.length} flows verified live this session`;
-    const cv = $('count-verified');
-    if (cv) cv.textContent = n0;
+    // Report headline/counts/pending are NOT pushed piecemeal here:
+    // applyReportSummary() re-derives all of them from the same proof
+    // on every log entry (see onLog), so no stale mix can show.
   }
   if (proof.hasProof) {
     const n = proof.verifiedShieldedFlows;
@@ -208,6 +204,7 @@ onLog((entry, log) => {
   renderLog();
   renderFailure(entry);
   renderProof();
+  renderReportSummary();
 });
 
 // Legible wait state: stage + elapsed + cancel, no fake progress bar.
@@ -461,7 +458,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.11', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.12', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -548,10 +545,15 @@ function renderRecorded() {
   $('recorded-bypass').addEventListener('click', () => $('bypass-run').click());
 }
 
-function renderReport() {
-  const r = buildReport();
+// Every Report number in one place, all from the single buildReport()
+// proof: headline, Declared/Configured/Verified counts, pending list
+// and per-flow status labels. Called on every log entry (via
+// renderReportSummary in onLog) and by renderReport(), so opening
+// Report mid-run can never mix counts from different moments
+// (phone 10:33 mainnet: badge/headline 2/5, Verified(session) 3,
+// pending listing already-verified flows).
+function applyReportSummary(r) {
   const n = r.coverage.verifiedFlows;
-  // Lead with the verified count (Today hierarchy), narrow claim under it.
   const network = getNetwork();
   $('live-scope').textContent = network.id === 'mainnet'
     ? 'BSC mainnet read-only (56), this session only; recorded testnet evidence is separate.'
@@ -567,6 +569,26 @@ function renderReport() {
   pending.innerHTML = r.pending.length ? `
     <p class="pending-head">Pending — not yet evidence</p>
     <ul class="pending-list">${r.pending.map((p) => `<li><strong>${escapeHtml(p.label)}</strong> · ${escapeHtml(p.status)}</li>`).join('')}</ul>` : '';
+  // Flow-card status/meta in place (preserves expanded <details>).
+  for (const f of r.flows) {
+    const st = flowStatus(f);
+    const statusEl = document.querySelector(`[data-flow-status="${f.id}"]`);
+    if (statusEl) { statusEl.textContent = st.label; statusEl.className = `flow-status ${st.cls}`; }
+    const metaEl = document.querySelector(`[data-flow-meta="${f.id}"]`);
+    if (metaEl) {
+      const obs = f.lastObserved;
+      metaEl.textContent = `${obs ? `${obs.route} · ${secs(obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail`;
+    }
+  }
+}
+
+function renderReportSummary() {
+  applyReportSummary(buildReport());
+}
+
+function renderReport() {
+  const r = buildReport();
+  applyReportSummary(r);
   renderRecorded();
   const rel = reliabilityStats();
   $('reliability-panel').innerHTML = `
@@ -585,8 +607,8 @@ function renderReport() {
       <details class="flow-details">
       <summary class="flow-summary">
         <span class="flow-summary-main"><strong>${escapeHtml(f.plain || f.name)}</strong> <span class="meta">${f.id}</span></span>
-        <span class="flow-status ${st.cls}">${st.label}</span>
-        <span class="meta">${obs ? `${escapeHtml(obs.route)} · ${secs(obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail</span>
+        <span class="flow-status ${st.cls}" data-flow-status="${f.id}">${st.label}</span>
+        <span class="meta" data-flow-meta="${f.id}">${obs ? `${escapeHtml(obs.route)} · ${secs(obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail</span>
       </summary>
       <h3>${escapeHtml(f.plain || f.name)} <span class="meta">(${f.id} · ${escapeHtml(f.name)})</span></h3>
       <dl class="flow-grid">
