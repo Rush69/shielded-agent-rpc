@@ -357,3 +357,11 @@ no private keys. Sample addresses/contracts are public read-only.
   Report headline only on tab switch. Both now derive the identical
   count from the same log (proofFromLog), and the Report headline is
   updated live on every log entry.
+
+## Status v0.4.9 (17 Dec 2026) — header ghost fix
+- Phone video: scrolled text ghosted through the sticky header during
+  collapse. Topbar was translucent rgba + backdrop blur and animated
+  its padding/font-size; it is now fully opaque, full-bleed (inner
+  content centred), no backdrop filter, collapse is instant, and the
+  compact toggle uses scroll hysteresis (compact >72px, expand <24px)
+  so it cannot oscillate around one threshold.

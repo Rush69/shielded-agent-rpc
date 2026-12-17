@@ -14,7 +14,14 @@ installLeakGuard();
 
 // Presentation only: shrink sticky header after scrolling so Report /
 // Threat content gets phone space; status pills remain visible.
-const syncCompactHeader = () => document.body.classList.toggle('header-compact', window.scrollY > 48);
+// Hysteresis (compact >72, expand <24): collapsing the in-flow sticky
+// header shrinks document height, so a single threshold oscillates
+// around it and flickers/ghosts on mobile scroll.
+const syncCompactHeader = () => {
+  const y = window.scrollY;
+  const compact = document.body.classList.contains('header-compact');
+  document.body.classList.toggle('header-compact', compact ? y > 24 : y > 72);
+};
 window.addEventListener('scroll', syncCompactHeader, { passive: true });
 syncCompactHeader();
 
@@ -460,7 +467,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.8', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.9', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });

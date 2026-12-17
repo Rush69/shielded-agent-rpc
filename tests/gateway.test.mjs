@@ -690,7 +690,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat, compact h
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
   assert.match(css, /body\.header-compact \.tagline/);
-  assert.equal(buildReport().version, '0.4.8');
+  assert.equal(buildReport().version, '0.4.9');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -710,4 +710,19 @@ test('shared count: badge proof and Report coverage agree on same log', () => {
   assert.match(main, /proofFromLog\(getLog\(\)\)/);
   assert.match(main, /\$\('coverage-score'\)/);
   assert.match(main, /\$\('count-verified'\)/);
+});
+
+test('v0.4.9 header ghost fix: opaque full-bleed topbar, no blur/transition, hysteresis', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  // No translucent/blurred topbar anywhere: scrolled text must not ghost through.
+  assert.doesNotMatch(css, /\.topbar \{[^}]*rgba\(11,15,20/);
+  assert.doesNotMatch(css, /\.topbar \{[^}]*backdrop-filter: blur/);
+  assert.match(css, /\.topbar \{[\s\S]*?width: 100%; max-width: none;[\s\S]*?background-color: #0B0F14;[\s\S]*?backdrop-filter: none;/);
+  assert.match(css, /\.topbar > div \{ max-width: 760px; margin: 0 auto;/);
+  // Collapse is instant: no layout-property transitions on the header.
+  assert.doesNotMatch(css, /\.topbar \{ transition: padding/);
+  assert.doesNotMatch(css, /\.topbar h1, \.tagline, \.status-strip \.pill \{ transition:/);
+  // Hysteresis thresholds, not a single oscillating threshold.
+  assert.match(main, /compact \? y > 24 : y > 72/);
 });

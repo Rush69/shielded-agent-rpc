@@ -331,7 +331,7 @@ button, a, summary, input, select, textarea { touch-action: manipulation; }
 
 /* v0.4.4 Gemini UI pure: segmented toggle in Judge card, sticky
    network badge, neutral labels, manual controls collapsed. */
-.topbar { position: sticky; top: 0; z-index: 9; background: rgba(11,15,20,.97); backdrop-filter: blur(8px); }
+.topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); }
 .pill-network { color: var(--bnb); border-color: var(--bnb); font-weight: 700; }
 .judge-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); padding: 14px; margin-top: 14px; }
 .segmented { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 4px; gap: 4px; }
@@ -366,8 +366,6 @@ main { padding-top: 4px; }
 /* v0.4.7 Today polish: compact sticky header on scroll, explicit
    live-vs-recorded scope, collapsible flow + Threat sections.
    Presentation only; routing/CSP/evidence logic unchanged. */
-.topbar { transition: padding .18s ease; }
-.topbar h1, .tagline, .status-strip .pill { transition: font-size .18s ease, opacity .18s ease, padding .18s ease; }
 body.header-compact .topbar { padding-top: 7px; padding-bottom: 7px; }
 body.header-compact .topbar h1 { font-size: 16px; }
 body.header-compact .tagline { display: none; }
@@ -392,3 +390,17 @@ body.header-compact .status-strip .pill { font-size: 11px; padding: 3px 8px; }
 .threat-section > summary span { color: var(--muted); font-weight: 600; font-size: 13px; }
 .threat-section[open] { padding-bottom: 8px; }
 .threat-section h3 { margin-top: 14px; }
+
+/* v0.4.9 header ghost fix (phone video 10:15): the sticky topbar was
+   rgba(11,15,20,.97) + backdrop blur and max-width centred, so bright
+   content scrolling underneath showed through as ghost text, and the
+   animated padding/font-size collapse repainted mid-scroll. The header
+   is now fully opaque, full-bleed, no backdrop filter, and collapse is
+   instant (no layout transitions). Inner content stays centred. */
+.topbar {
+  width: 100%; max-width: none; margin: 0;
+  background: var(--bg); background-color: #0B0F14;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  isolation: isolate; transform: translateZ(0);
+}
+.topbar > div { max-width: 760px; margin: 0 auto; min-width: 0; }
