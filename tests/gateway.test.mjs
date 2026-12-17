@@ -157,9 +157,9 @@ test('extractBnbUsd normalizes provider shapes, rejects junk', () => {
   assert.equal(byId.F5.validate({ result: [] }), true);
   assert.equal(byId.F5.validate({ result: [{ blockNumber: '0x8de6659', address: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' }] }), true);
   assert.equal(byId.F5.validate({ result: [{ nope: 1 }] }), false);
-  assert.match(byId.F5.name, /BNB Chain event log query \(testnet 100 blocks \/ mainnet 5 blocks\)/);
+  assert.match(byId.F5.name, /BNB Chain event log query \(testnet 20 blocks \/ mainnet 5 blocks\)/);
   assert.match(byId.F5.purpose, /executed via Nym mixnet/);
-  assert.match(byId.F5.purpose, /latest 100 blocks on testnet \/ 5 blocks on mainnet/);
+  assert.match(byId.F5.purpose, /latest 20 blocks on testnet \/ 5 blocks on mainnet/);
   assert.match(byId.F5.purpose, /VERIFIED .* only after a successful mixnet eth_getLogs/);
   assert.match(byId.F5.purpose, /not an explorer/);
 });
@@ -286,7 +286,7 @@ test('F5 runFlow anchors range then eth_getLogs, summary shows range+count', asy
     const r = await runFlow('F5', { mode: 'clearnet' });
     assert.equal(bodies[0].method, 'eth_blockNumber');
     assert.equal(bodies[1].method, 'eth_getLogs');
-    assert.equal(bodies[1].params[0].fromBlock, '0x1'); // inclusive [1,100] = exactly latest 100 blocks
+    assert.equal(bodies[1].params[0].fromBlock, '0x51'); // inclusive [81,100] = exactly latest 20 blocks
     assert.equal(bodies[1].params[0].toBlock, '0x64');
     assert.equal(bodies[1].params[0].address, '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd');
     assert.equal(r.logQuery.matchCount, 2);
@@ -295,7 +295,7 @@ test('F5 runFlow anchors range then eth_getLogs, summary shows range+count', asy
     assert.ok(r.entries.every((e) => e.flowId === 'F5' && e.status === 'ok'));
     const s = summarize('wallet-summary', r, 'shielded');
     assert.match(s, /F5 event log query executed via Nym mixnet \(VERIFIED/);
-    assert.match(s, /2 matching WBNB log\(s\) found scanning the latest 100 blocks/);
+    assert.match(s, /2 matching WBNB log\(s\) found scanning the latest 20 blocks/);
     assert.match(s, /not the latest matching entries/);
     assert.match(s, /not an explorer/);
   } finally { globalThis.fetch = orig; }
@@ -690,7 +690,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -755,7 +755,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -791,7 +791,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -819,7 +819,7 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });
 
 test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
@@ -911,7 +911,7 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
   // Judge caption states the routing-latency definition.
   assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });
 
 
@@ -920,7 +920,7 @@ test('v0.4.15 Today phone polish: version pill, green only on success, micro-tex
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(html, /pill-version[^>]*>v0\.4\.17</);
+  assert.match(html, /pill-version[^>]*>v0\.4\.18</);
   assert.match(css, /\.coverage span \{[^}]*color: var\(--muted\)/);
   assert.match(css, /\.coverage span\.ok \{ color: var\(--shield\); \}/);
   assert.match(main, /coverage-score'\)\.classList\.toggle\('ok', n > 0\)/);
@@ -997,7 +997,7 @@ test('F1 contradiction (Today 2026-12-17): header, Report pending and Judge shar
   assert.match(agent, /evidence: 'block-number'/);
   assert.match(agent, /evidence: 'balance'/);
   assert.match(agent, /evidence: 'supply'/);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });
 
 
@@ -1051,5 +1051,5 @@ test('F1 tunnel-unavailable is not invalid; RPC error logged; invalid chain retr
     && /RPC error -32005: limit exceeded/.test(e.detail)));
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /not verified — Nym tunnel unavailable/);
-  assert.equal(buildReport().version, '0.4.17');
+  assert.equal(buildReport().version, '0.4.18');
 });

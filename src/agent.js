@@ -97,7 +97,7 @@ export async function runFlow(flowId, opts) {
     case 'F5': {
       // Shielded eth_getLogs log lookup (not an explorer). Anchor
       // the range with eth_blockNumber first, then query
-      // [latest-100, latest] for the WBNB testnet contract. Both
+      // latest 20 blocks for the WBNB testnet contract. Both
       // requests are F5 and logged; the flow only counts verified
       // when the log query itself returns through the mixnet.
       const head = await shieldedRequest('F5', { ...opts, evidence: 'anchor', init: rpc('eth_blockNumber') });

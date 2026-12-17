@@ -30,7 +30,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 | F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
 | F3 | Agent LLM call (free keyless text.pollinations.ai, verified 2026-12-16; prompt = public chain facts only; shielded-only, never clearnet baseline; planner fallback) | mixnet |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
-| F5 | BNB Chain log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 100 blocks testnet / 5 blocks mainnet — not an explorer; mainnet rate-limit prone, failures pending) | mixnet |
+| F5 | BNB Chain log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 20 blocks testnet / 5 blocks mainnet — not an explorer; mainnet rate-limit prone, failures pending) | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
 
@@ -162,7 +162,7 @@ no private keys. Sample addresses/contracts are public read-only.
   chain 97, so F5 is no longer an explorer lookup. It is a shielded
   `eth_getLogs` query for the WBNB testnet contract
   (`0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd`, symbol verified
-  on-chain) over the latest 100 blocks, labelled "F5 · BNB Chain
+  on-chain) over the latest 20 blocks, labelled "F5 · BNB Chain
   Testnet log query · Nym-routed", showing query range, match count
   and latest matching block. Verified only after a successful
   Nym-routed query; it does not prove general anonymity.
@@ -194,7 +194,7 @@ no private keys. Sample addresses/contracts are public read-only.
   routing "executed via Nym mixnet", evidence VERIFIED — NYM
   SUCCESS only after a successful mixnet `eth_getLogs` response
   (the `eth_blockNumber` anchor alone no longer counts F5 as
-  verified in Proof/Report). The query scans the latest 100 blocks
+  verified in Proof/Report). The query scans the latest 20 blocks
   (inclusive block range) — not the latest 100 matching log
   entries; match count is however many WBNB logs fall in range.
 
@@ -457,6 +457,14 @@ no private keys. Sample addresses/contracts are public read-only.
 - Whole chain invalid-response (shielded only): one bounded retry
   of the first endpoint on a fresh tunnel/new exit. No clearnet
   fallback. Unit 47/47.
+
+## Status v0.4.18 (17 Dec 2026) — F5 range shrink (Today review)
+- Testnet F5 `eth_getLogs` range 100 -> 20 blocks after phone
+  runs hit RPC -32005 limit exceeded; mainnet stays 5.
+  ~59 logs/100 blocks verified 16 Dec, so 20 should still
+  return real matches. Whether 20 clears the bnbchain
+  fallbacks is unproven until phone retest. Routing/CSP/
+  evidence rules unchanged.
 
 ## License
 MIT — see LICENSE.

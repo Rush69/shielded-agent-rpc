@@ -15,7 +15,7 @@ export const NETWORKS = {
     id: 'testnet', label: 'BSC testnet', chainId: 97, symbol: 'tBNB',
     sample: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd',
     logContract: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd',
-    logRangeBlocks: 100,
+    logRangeBlocks: 20,
     rpcEndpoints: [
       { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
       { host: 'bsc-testnet.bnbchain.org', url: 'https://bsc-testnet.bnbchain.org' },
@@ -52,7 +52,7 @@ export const SAMPLE_WALLET = NETWORKS.testnet.sample;
 // ~59 logs per 100 blocks, so a recent-range query returns real
 // matches. Public read-only contract; no wallet involved.
 export const LOG_CONTRACT = '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd';
-export const LOG_RANGE_BLOCKS = 100;
+export const LOG_RANGE_BLOCKS = 20;
 
 export const FLOWS = [
   {
@@ -174,7 +174,10 @@ export const FLOWS = [
     // exists for chain 97 (BscScan V1 deprecated, Etherscan V2 free
     // tier excludes 97), so F5 is NOT an explorer lookup. It is a
     // shielded eth_getLogs query against the WBNB testnet contract
-    // over the latest 100 blocks — narrower claim, verifiable
+    // over the latest 20 blocks (v0.4.18: shrunk from 100 after
+    // phone runs hit RPC -32005 limit exceeded; ~59 logs/100
+    // blocks means 20 still returns real matches) — narrower
+    // claim, verifiable
     // without a key, counted verified only after a successful
     // Nym-routed query. Verified live 2026-12-16 (clearnet probe):
     // publicnode serves address-filtered eth_getLogs (59 logs/100
@@ -188,10 +191,10 @@ export const FLOWS = [
     // host (no :8545) and the gateway retries once after a transient
     // network error, not only after a timeout.
     // Two requests per run, both logged as F5: eth_blockNumber to
-    // anchor the range, then eth_getLogs for [latest-100, latest].
+    // anchor the range, then eth_getLogs for the latest 20 blocks.
     plain: 'Event log query',
-    name: 'BNB Chain event log query (testnet 100 blocks / mainnet 5 blocks)',
-    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 100 blocks on testnet / 5 blocks on mainnet read-only (a block range, not the latest matching log entries; mainnet range is small because WBNB mainnet log volume + public rate limits) for WBNB contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (4-endpoint public RPC fallback chain, publicnode first — the only keyless endpoint verified serving eth_getLogs — plus a 443 bnbchain host, every attempt logged)',
+    name: 'BNB Chain event log query (testnet 20 blocks / mainnet 5 blocks)',
+    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 20 blocks on testnet / 5 blocks on mainnet read-only (a block range, not the latest matching log entries; mainnet range is small because WBNB mainnet log volume + public rate limits) for WBNB contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (4-endpoint public RPC fallback chain, publicnode first — the only keyless endpoint verified serving eth_getLogs — plus a 443 bnbchain host, every attempt logged)',
     host: 'bsc-testnet-rpc.publicnode.com (+ 3 fallbacks)',
     url: 'https://bsc-testnet-rpc.publicnode.com',
     endpoints: [
