@@ -681,14 +681,15 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(html, /Live session/);
   assert.match(html, /Recorded evidence[\s\S]*BSC testnet \(97\) phone captures only — not live, not mainnet/);
-  assert.match(html, /Protected <span>\(Dilindungi\)<\/span>/);
-  assert.match(html, /Not protected <span>\(Tidak dilindungi\)<\/span>/);
-  assert.match(html, /Enforcement limits <span>\(Batas penegakan\)<\/span>/);
+  assert.match(html, /<summary>Protected<\/summary>/);
+  assert.match(html, /<summary>Not protected<\/summary>/);
+  assert.match(html, /<summary>Enforcement limits<\/summary>/);
+  assert.doesNotMatch(html, /Dilindungi|Tidak dilindungi|Batas penegakan/);
   assert.match(html, /Source IP hidden from the destination via the tested Nym route/);
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.10');
+  assert.equal(buildReport().version, '0.4.11');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -724,4 +725,34 @@ test('v0.4.10 header: static opaque topbar, collapse and scroll listener removed
   assert.match(css, /\.topbar > div \{ max-width: 760px; margin: 0 auto;/);
   assert.doesNotMatch(css, /\.topbar \{[^}]*rgba\(11,15,20/);
   assert.doesNotMatch(css, /\.topbar \{[^}]*backdrop-filter: blur/);
+});
+
+test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  // Summary order in the Report tab: coverage -> pending -> counts ->
+  // scope -> actions -> collapsed definition -> flows -> reliability ->
+  // recorded. Reliability/recorded no longer expand above the flows.
+  const order = ['coverage-score', 'report-pending', 'count-row', 'scope-grid',
+    'report-actions', 'report-claim', 'report-body', 'reliability-panel', 'recorded-evidence'];
+  const idx = order.map((id) => html.indexOf(id));
+  assert.ok(idx.every((v) => v >= 0), JSON.stringify(idx));
+  assert.deepEqual([...idx].sort((a, b) => a - b), idx);
+  // Detail blocks render as collapsed <details>, summaries carry labels.
+  assert.match(main, /<details class="report-section recorded-section" id="recorded-details">/);
+  assert.match(main, /Recorded evidence — not live/);
+  assert.match(main, /Reliability history <span class="meta">/);
+  assert.match(main, /Enforcement checks \+ full JSON/);
+  assert.match(main, /Flows — tap one for detail/);
+  assert.doesNotMatch(main, /class="recorded-box" id="reliability-panel"/);
+  // Claim/definition live in the collapsed limits section, not the summary.
+  assert.match(html, /What “verified” means — and its limits/);
+  assert.match(main, /\$\('report-claim'\)\.textContent = r\.claim/);
+  assert.doesNotMatch(main, /coverage-sub'\)\.textContent = `[^`]*\$\{r\.claim\}/);
+  // Wait-state "view recorded proof" opens the collapsed section.
+  assert.match(main, /\$\('recorded-details'\)/);
+  assert.match(main, /rec\.open = true/);
+  assert.match(css, /\.report-section > summary/);
+  assert.equal(buildReport().version, '0.4.11');
 });

@@ -372,3 +372,15 @@ no private keys. Sample addresses/contracts are public read-only.
   static (scrolls away with the page), fully opaque, full-bleed, no
   scroll listener, no header-compact state. Status pills (tunnel /
   verified count / network) remain in the header at page top.
+
+## Status v0.4.11 (17 Dec 2026) — Report hierarchy simplified
+- Phone screenshot 10:26: Routing Report read as one dense wall (scope
+  cards, claim paragraph, reliability list and full recorded-evidence
+  block all expanded above the flow cards). Summary first now:
+  coverage, pending, counts, live/recorded scope, actions; compact
+  flow summaries; verified-definition + claim, reliability history,
+  recorded evidence and enforcement/JSON are collapsed sections
+  (recorded summary still labelled not-live; wait-state "view recorded
+  proof" opens it). Threat headings are plain English (Protected /
+  Not protected / Enforcement limits). Presentation only; routing,
+  CSP, flows and evidence logic unchanged.

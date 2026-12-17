@@ -177,30 +177,37 @@
   <section id="tab-report" class="tab">
     <div class="card">
       <h2>Routing Report</h2>
-      <div class="scope-grid" aria-label="Evidence scope separation">
-        <div class="scope-card scope-live"><strong>Live session</strong><span id="live-scope">Selected network only; results below are this browser session.</span></div>
-        <div class="scope-card scope-recorded"><strong>Recorded evidence</strong><span>BSC testnet (97) phone captures only — not live, not mainnet evidence.</span></div>
-      </div>
+      <!-- Summary first (phone 10:26: report read as one dense wall).
+           Verdict, pending, counts, actions — everything else collapsed. -->
       <p class="coverage"><span id="coverage-score">0 of 5 flows verified live this session</span></p>
-      <p class="muted" id="coverage-sub">Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass).</p>
+      <p class="muted report-sub" id="coverage-sub">Flow count (F1–F5), not the Judge checklist count.</p>
       <div id="report-pending" class="pending-box hidden"></div>
       <div class="count-row" aria-label="Flow counts">
-        <div class="count"><strong id="count-declared">5</strong><span>Declared flows</span></div>
-        <div class="count"><strong id="count-configured">5</strong><span>Configured flows</span></div>
-        <div class="count"><strong id="count-verified">0</strong><span>Verified flows (session)</span></div>
+        <div class="count"><strong id="count-declared">5</strong><span>Declared</span></div>
+        <div class="count"><strong id="count-configured">5</strong><span>Configured</span></div>
+        <div class="count"><strong id="count-verified">0</strong><span>Verified (session)</span></div>
       </div>
-      <p class="muted">Verified = at least one successful, response-validated
-      shielded request in this session (F5: eth_getLogs only). It does not mean
-      every attempt succeeded or the route is still healthy. An unrun flow is not evidence of shielding. All 5 flows are
-      configured (F3 LLM shielded-only, public facts only); unverified flows stay pending.</p>
-      <div class="row">
+      <div class="scope-grid" aria-label="Evidence scope separation">
+        <div class="scope-card scope-live"><strong>Live session</strong><span id="live-scope">Selected network, this browser session only.</span></div>
+        <div class="scope-card scope-recorded"><strong>Recorded evidence</strong><span>BSC testnet (97) phone captures only — not live, not mainnet evidence.</span></div>
+      </div>
+      <div class="row report-actions">
         <button id="report-run" class="btn btn-primary">Run full report</button>
         <button id="report-export" class="btn">Export JSON</button>
-        <button id="bypass-run" class="btn">Run bypass test</button>
+        <button id="bypass-run" class="btn">Bypass test</button>
       </div>
-      <div class="recorded-box" id="reliability-panel" aria-label="Reliability history"></div>
-      <div class="recorded-box" id="recorded-evidence" aria-label="Recorded evidence, not live"></div>
+      <details class="report-section">
+        <summary>What “verified” means — and its limits</summary>
+        <p class="muted small">Verified = at least one successful, response-validated
+        shielded request in this session (F5: eth_getLogs only). It does not mean
+        every attempt succeeded or the route is still healthy. An unrun flow is
+        not evidence of shielding. All 5 flows are configured (F3 LLM
+        shielded-only, public facts only); unverified flows stay pending above.</p>
+        <p class="muted small" id="report-claim"></p>
+      </details>
       <div id="report-body"></div>
+      <div id="reliability-panel" aria-label="Reliability history"></div>
+      <div id="recorded-evidence" aria-label="Recorded evidence, not live"></div>
     </div>
   </section>
 
@@ -215,7 +222,7 @@
         <div><span>Request content confidentiality</span><strong class="no">Not provided</strong></div>
       </div>
       <details class="threat-section" open>
-        <summary>Protected <span>(Dilindungi)</span></summary>
+        <summary>Protected</summary>
         <ul>
           <li>Source IP hidden from the destination via the tested Nym route; the destination sees a Nym exit IP instead.</li>
           <li>Network metadata: your IP, timing, and query pattern as seen by RPC / price providers.</li>
@@ -223,7 +230,7 @@
         </ul>
       </details>
       <details class="threat-section">
-        <summary>Not protected <span>(Tidak dilindungi)</span></summary>
+        <summary>Not protected</summary>
         <ul>
           <li>On-chain privacy. Addresses and transactions on BNB Chain remain public.</li>
           <li>Request content. Destinations see what you ask unless it is separately encrypted.</li>
@@ -232,7 +239,7 @@
         </ul>
       </details>
       <details class="threat-section">
-        <summary>Enforcement limits <span>(Batas penegakan)</span></summary>
+        <summary>Enforcement limits</summary>
       <ul>
         <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
         <li><strong>Leak Guard:</strong> detects and logs direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation on the main thread outside the gateway. Detection is not prevention. It cannot see inside workers (including the SDK worker): a worker opening a <code>wss:</code> connection (allowed scheme) would not be detected by Leak Guard. CSP <code>worker-src</code> limits worker scripts to this origin/blob; no stronger worker claim is made.</li>

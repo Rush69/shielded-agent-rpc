@@ -274,6 +274,8 @@ $('wait-recorded').addEventListener('click', () => {
   reassure.classList.remove('hidden');
   activateTab('report');
   history.replaceState(null, '', '#report');
+  const rec = $('recorded-details');
+  if (rec) rec.open = true;
   $('recorded-evidence').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 function flowDone(id, entries) {
@@ -459,7 +461,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.10', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.11', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -505,7 +507,7 @@ const secs = (ms) => (ms != null ? `${(ms / 1000).toFixed(1)}s` : '—');
 
 function flowStatus(f) {
   if (f.notConfigured) return { label: 'Not configured', cls: 'st-muted' };
-  if (f.verified) return { label: '✓ Verified — executed via Nym mixnet', cls: 'st-ok' };
+  if (f.verified) return { label: '✓ Verified via Nym', cls: 'st-ok' };
   if (f.lastStatus === 'not-run') return { label: 'Not run', cls: 'st-muted' };
   return { label: `✗ Last run: ${f.lastStatus}`, cls: 'st-bad' };
 }
@@ -519,7 +521,8 @@ function renderRecorded() {
   const r = RECORDED_EVIDENCE;
   const liveState = getTunnelState();
   $('recorded-evidence').innerHTML = `
-    <p class="section-label" style="margin-top:0">Recorded evidence — recorded, not live</p>
+    <details class="report-section recorded-section" id="recorded-details">
+    <summary>Recorded evidence — not live <span class="meta">testnet phone captures</span></summary>
     <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p><p class="muted small mono">Recorded content SHA-256 (canonical JSON of label+capturedOn+runs+judge; recomputed in unit tests): ${escapeHtml(r.contentSha256 || 'n/a')}</p><p class="muted small">${escapeHtml(r.reliability || '')}</p>
     <ul class="recorded-list">${r.runs.map((x) => `<li>
       <strong>${escapeHtml(x.flowId)} ${escapeHtml(x.flow)}</strong> · ${escapeHtml(x.at)} · build ${escapeHtml(x.build)}<br>
@@ -534,7 +537,8 @@ function renderRecorded() {
     <div class="row">
       <button id="recorded-live-retry" class="btn" ${abort ? 'disabled' : ''}>${abort ? 'Live run in progress…' : 'Live retry — fresh gateway (shielded F1+F2)'}</button>
       <button id="recorded-bypass" class="btn">Run bypass test</button>
-    </div>`;
+    </div>
+    </details>`;
   $('recorded-live-retry').addEventListener('click', () => {
     if (abort) return; // a live run is already going; never double-run
     armFreshGateway();
@@ -550,25 +554,27 @@ function renderReport() {
   // Lead with the verified count (Today hierarchy), narrow claim under it.
   const network = getNetwork();
   $('live-scope').textContent = network.id === 'mainnet'
-    ? 'BSC mainnet read-only (chain 56) selected. Live counts/cards below are this session only; recorded testnet evidence is separate.'
-    : 'BSC testnet (chain 97) selected. Live counts/cards below are this session only; recorded evidence is separate.';
+    ? 'BSC mainnet read-only (56), this session only; recorded testnet evidence is separate.'
+    : 'BSC testnet (97), this session only; recorded testnet evidence is separate.';
   $('coverage-score').textContent = `${n} of ${r.coverage.configuredFlows} flows verified live this session`;
-  $('coverage-sub').textContent = `Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass). ${r.claim}`;
+  $('coverage-sub').textContent = 'Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass).';
+  $('report-claim').textContent = r.claim;
   $('count-declared').textContent = r.coverage.declaredFlows;
   $('count-configured').textContent = r.coverage.configuredFlows;
   $('count-verified').textContent = r.coverage.verifiedFlows;
   const pending = $('report-pending');
   pending.classList.toggle('hidden', r.pending.length === 0);
   pending.innerHTML = r.pending.length ? `
-    <p class="section-label" style="margin-top:0">Pending — not yet evidence</p>
+    <p class="pending-head">Pending — not yet evidence</p>
     <ul class="pending-list">${r.pending.map((p) => `<li><strong>${escapeHtml(p.label)}</strong> · ${escapeHtml(p.status)}</li>`).join('')}</ul>` : '';
   renderRecorded();
   const rel = reliabilityStats();
   $('reliability-panel').innerHTML = `
-    <p class="section-label" style="margin-top:0">Reliability — multi-run Judge demo history</p>
-    <p class="muted small">${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs
-    (${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS)${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
-    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${x.passed}/${x.total} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>`;
+    <details class="report-section">
+    <summary>Reliability history <span class="meta">${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs</span></summary>
+    <p class="muted small">${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
+    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${x.passed}/${x.total} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>
+    </details>`;
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);
     const obs = f.lastObserved;
@@ -603,12 +609,13 @@ function renderReport() {
     </article>`;
   }).join('');
   $('report-body').innerHTML = `
+    <p class="section-label">Flows — tap one for detail</p>
     <div class="flow-cards">${cards}</div>
-    <p class="muted">Bypass check: <strong>${r.bypassCheck.status}</strong>${r.bypassCheck.detail ? ` — ${escapeHtml(r.bypassCheck.detail)}` : ''}
-    Detected direct attempts: ${r.bypassCheck.detectedAttempts}.</p>
-    <p class="muted">Exceptions declared: ${r.exceptions.map((e) => `${e.id} ${e.name} (${e.route})`).join('; ')}.</p>
-    <details>
-      <summary>Full report JSON</summary>
+    <details class="report-section">
+      <summary>Enforcement checks + full JSON <span class="meta">bypass: ${escapeHtml(r.bypassCheck.status)}</span></summary>
+      <p class="muted small">Bypass check: <strong>${r.bypassCheck.status}</strong>${r.bypassCheck.detail ? ` — ${escapeHtml(r.bypassCheck.detail)}` : ''}
+      Detected direct attempts: ${r.bypassCheck.detectedAttempts}.</p>
+      <p class="muted small">Exceptions declared: ${r.exceptions.map((e) => `${e.id} ${e.name} (${e.route})`).join('; ')}.</p>
       <pre class="trace">${escapeHtml(JSON.stringify(r, null, 2))}</pre>
     </details>`;
 }
