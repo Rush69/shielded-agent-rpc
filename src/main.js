@@ -12,18 +12,10 @@ import {
 
 installLeakGuard();
 
-// Presentation only: shrink sticky header after scrolling so Report /
-// Threat content gets phone space; status pills remain visible.
-// Hysteresis (compact >72, expand <24): collapsing the in-flow sticky
-// header shrinks document height, so a single threshold oscillates
-// around it and flickers/ghosts on mobile scroll.
-const syncCompactHeader = () => {
-  const y = window.scrollY;
-  const compact = document.body.classList.contains('header-compact');
-  document.body.classList.toggle('header-compact', compact ? y > 24 : y > 72);
-};
-window.addEventListener('scroll', syncCompactHeader, { passive: true });
-syncCompactHeader();
+// v0.4.10: header is static (not sticky, no collapse, no scroll
+// listener). The collapsing sticky header kept ghosting/overlapping
+// on Rico's phone (videos 10:15, 10:20) despite opaque fixes, so the
+// topbar now simply scrolls away with the page.
 
 const $ = (id) => document.getElementById(id);
 let mode = 'shielded';
@@ -467,7 +459,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.9', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.10', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });

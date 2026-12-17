@@ -675,7 +675,7 @@ test('planner is explicit; LLM text extraction strict', () => {
 });
 
 import { readFileSync } from 'node:fs';
-test('v0.4.7 presentation: scope separation, collapsible cards/threat, compact header', () => {
+test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
@@ -686,11 +686,9 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat, compact h
   assert.match(html, /Enforcement limits <span>\(Batas penegakan\)<\/span>/);
   assert.match(html, /Source IP hidden from the destination via the tested Nym route/);
   assert.doesNotMatch(html, /Protected from destinations/);
-  assert.match(main, /header-compact/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.match(css, /body\.header-compact \.tagline/);
-  assert.equal(buildReport().version, '0.4.9');
+  assert.equal(buildReport().version, '0.4.10');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -712,17 +710,18 @@ test('shared count: badge proof and Report coverage agree on same log', () => {
   assert.match(main, /\$\('count-verified'\)/);
 });
 
-test('v0.4.9 header ghost fix: opaque full-bleed topbar, no blur/transition, hysteresis', () => {
+test('v0.4.10 header: static opaque topbar, collapse and scroll listener removed', () => {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  // No translucent/blurred topbar anywhere: scrolled text must not ghost through.
+  // No collapse machinery anywhere (phone videos 10:15 + 10:20 ghost).
+  assert.doesNotMatch(css, /header-compact/);
+  assert.doesNotMatch(main, /header-compact/);
+  assert.doesNotMatch(main, /addEventListener\('scroll'/);
+  assert.doesNotMatch(main, /window\.scrollY/);
+  // Static (not sticky), opaque, full-bleed, no blur.
+  assert.doesNotMatch(css, /\.topbar \{[^}]*position: sticky/);
+  assert.match(css, /\.topbar \{[\s\S]*?position: static;[\s\S]*?width: 100%; max-width: none;[\s\S]*?background-color: #0B0F14;[\s\S]*?backdrop-filter: none;/);
+  assert.match(css, /\.topbar > div \{ max-width: 760px; margin: 0 auto;/);
   assert.doesNotMatch(css, /\.topbar \{[^}]*rgba\(11,15,20/);
   assert.doesNotMatch(css, /\.topbar \{[^}]*backdrop-filter: blur/);
-  assert.match(css, /\.topbar \{[\s\S]*?width: 100%; max-width: none;[\s\S]*?background-color: #0B0F14;[\s\S]*?backdrop-filter: none;/);
-  assert.match(css, /\.topbar > div \{ max-width: 760px; margin: 0 auto;/);
-  // Collapse is instant: no layout-property transitions on the header.
-  assert.doesNotMatch(css, /\.topbar \{ transition: padding/);
-  assert.doesNotMatch(css, /\.topbar h1, \.tagline, \.status-strip \.pill \{ transition:/);
-  // Hysteresis thresholds, not a single oscillating threshold.
-  assert.match(main, /compact \? y > 24 : y > 72/);
 });

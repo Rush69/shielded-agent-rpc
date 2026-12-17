@@ -365,3 +365,10 @@ no private keys. Sample addresses/contracts are public read-only.
   content centred), no backdrop filter, collapse is instant, and the
   compact toggle uses scroll hysteresis (compact >72px, expand <24px)
   so it cannot oscillate around one threshold.
+
+## Status v0.4.10 (17 Dec 2026) — static header, collapse removed
+- Phone video 10:20: header still ghosted/overlapped during collapse
+  after the v0.4.9 opaque fix. Collapse removed entirely: topbar is
+  static (scrolls away with the page), fully opaque, full-bleed, no
+  scroll listener, no header-compact state. Status pills (tunnel /
+  verified count / network) remain in the header at page top.
