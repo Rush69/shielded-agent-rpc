@@ -314,7 +314,7 @@ export function rpcErrorDetail(data) {
  * The one door out. mode: 'shielded' (mixnet) | 'clearnet' (Leak Audit only,
  * always labelled). Undeclared flows are refused by policy.
  */
-export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, onStage, signal, evidence = null, tunnelSetup = null } = {}) {
+export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, onStage, signal, evidence = null, tunnelSetup = null, detailSuffix = '' } = {}) {
   const flow = flowById(flowId);
   if (!flow) throw new Error(`Undeclared flow: ${flowId}`);
   if (flow.notConfigured || !flow.url) {
@@ -338,7 +338,10 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   // A response only counts ok if flow.validate (when declared) accepts
   // the body — HTTP 200 with an error/deprecated body is logged as
   // invalid-response and the chain continues, never counted verified.
-  const declared = flow.endpointsByNetwork?.[getNetwork().id] ?? flow.endpoints ?? [{ host: flow.host, url: flow.url }];
+  // v0.4.19: evidence-scoped endpoint set (F5 log-query is
+  // publicnode-only; its anchor keeps the full chain).
+  const declared = (evidence === 'log-query' ? flow.logEndpointsByNetwork?.[getNetwork().id] : null)
+    ?? flow.endpointsByNetwork?.[getNetwork().id] ?? flow.endpoints ?? [{ host: flow.host, url: flow.url }];
   const pref = declared.findIndex((e) => e.host === lastOkHost.get(`${flowId}:${getNetwork().id}`));
   const endpoints = pref > 0 ? [...declared.slice(pref), ...declared.slice(0, pref)] : declared;
   const plan = endpoints.map((ep, i) => ({ ep, label: endpoints.length > 1 ? ` (attempt ${i + 1}/${endpoints.length})` : '' }));
@@ -367,7 +370,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     let started = Date.now();
     let setupMs = 0;
     if (signal?.aborted) {
-      lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, setupMs: 0, routingMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending`, evidence };
+      lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, setupMs: 0, routingMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending${detailSuffix}`, evidence };
       emit(lastEntry);
       return { entry: lastEntry, data: null };
     }
@@ -378,7 +381,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       const delay = retryDelayMs(i - 1);
       onStage?.(`Bounded retry in ${(delay / 1000).toFixed(1)}s via fallback ${ep.host}${attemptLabel} · no clearnet fallback`);
       try { await sleep(delay, signal); } catch {
-        lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: Date.now() - started, setupMs: 0, routingMs: Date.now() - started, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff`, evidence };
+        lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: Date.now() - started, setupMs: 0, routingMs: Date.now() - started, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff${detailSuffix}`, evidence };
         emit(lastEntry);
         return { entry: lastEntry, data: null };
       }
@@ -386,7 +389,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
       if (plan[i].pauseMs) {
         try { await sleep(plan[i].pauseMs, signal); } catch {
-          lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: Date.now() - started, setupMs: 0, routingMs: Date.now() - started, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause`, evidence };
+          lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: Date.now() - started, setupMs: 0, routingMs: Date.now() - started, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause${detailSuffix}`, evidence };
           emit(lastEntry);
           return { entry: lastEntry, data: null };
         }
@@ -463,7 +466,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
         routingMs: Math.max(0, Date.now() - started - setupMs),
         at: new Date().toISOString(),
         generation: attemptGeneration, evidence,
-        detail: `${ep.host}${attemptLabel}: ${msg}${stale ? ` (stale tunnel generation ${attemptGeneration}, current ${tunnelGeneration} — does not degrade current route)` : ''}`,
+        detail: `${ep.host}${attemptLabel}: ${msg}${stale ? ` (stale tunnel generation ${attemptGeneration}, current ${tunnelGeneration} — does not degrade current route)` : ''}${detailSuffix}`,
       };
       emit(lastEntry);
       if (signal?.aborted) return { entry: lastEntry, data: null };
@@ -496,11 +499,11 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       routingMs: Math.max(0, Date.now() - started - setupMs),
       at: new Date().toISOString(),
       generation: attemptGeneration, evidence,
-      detail: response.ok && valid
+      detail: (response.ok && valid
         ? `${ep.host}${attemptLabel}`
         : !response.ok
           ? `${ep.host}${attemptLabel}: HTTP ${response.status}${rpcNote} (not counted as verified)`
-          : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body${rpcNote} (not counted as verified)`,
+          : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body${rpcNote} (not counted as verified)`) + detailSuffix,
     };
     emit(lastEntry);
     if (response.ok && valid) { lastOkHost.set(`${flowId}:${getNetwork().id}`, ep.host); return { entry: lastEntry, data }; }

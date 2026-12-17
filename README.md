@@ -30,7 +30,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 | F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
 | F3 | Agent LLM call (free keyless text.pollinations.ai, verified 2026-12-16; prompt = public chain facts only; shielded-only, never clearnet baseline; planner fallback) | mixnet |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
-| F5 | BNB Chain log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 20 blocks testnet / 5 blocks mainnet — not an explorer; mainnet rate-limit prone, failures pending) | mixnet |
+| F5 | BNB Chain log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 20 blocks testnet / 5 blocks mainnet, log query publicnode-only (bnbchain dataseed `eth_getLogs` disabled; anchor keeps 4-endpoint chain), range shown in log detail — not an explorer; rate-limit prone, failures pending) | mixnet |
 | X1 | Static assets | clearnet exception, declared |
 | X2 | Nym tunnel bootstrap | infrastructure exception, declared |
 
@@ -465,6 +465,22 @@ no private keys. Sample addresses/contracts are public read-only.
   return real matches. Whether 20 clears the bnbchain
   fallbacks is unproven until phone retest. Routing/CSP/
   evidence rules unchanged.
+
+## Status v0.4.19 (17 Dec 2026) — F5 publicnode-only log query
+- Phone retest v0.4.18: F5 clearnet baseline still -32005 in
+  0.9s at 20-block range. Diagnosis: range was never the
+  variable on bnbchain fallbacks — dataseed `eth_getLogs` is
+  disabled (fails even at 1 block); only publicnode serves
+  logs. Walking doomed fallbacks masked publicnode's own
+  answer in the headline and wasted shielded attempts.
+- v0.4.19: F5 log-query attempts go to publicnode only
+  (testnet + mainnet); the `eth_blockNumber` anchor keeps
+  the 4-endpoint chain. Every log-query log detail now
+  shows range from-to blocks, success or failure. Range
+  stays 20 testnet / 5 mainnet. Routing/CSP/evidence rules
+  unchanged; verified only on validated shielded
+  `eth_getLogs`. If publicnode itself rate-limits the
+  source/exit IP, F5 still fails honestly — no guarantee.
 
 ## License
 MIT — see LICENSE.

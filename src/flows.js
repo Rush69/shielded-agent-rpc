@@ -183,8 +183,12 @@ export const FLOWS = [
     // publicnode serves address-filtered eth_getLogs (59 logs/100
     // blocks) but rejects unfiltered queries; bnbchain data-seed
     // endpoints answer JSON-RPC -32005 "limit exceeded" for
-    // eth_getLogs — they stay declared fallbacks and their error
-    // bodies are logged invalid-response, never counted verified.
+    // eth_getLogs (dataseed log query disabled, fails even at
+    // 1-block range). v0.4.19: log-query attempts go to publicnode
+    // ONLY — walking doomed bnbchain fallbacks masked publicnode's
+    // own answer and wasted shielded attempts. The eth_blockNumber
+    // anchor keeps the 4-endpoint chain. Range from-to is in every
+    // log-query log detail, success or failure.
     // Phone 2026-12-16 20:55: clearnet baseline Failed to fetch on
     // every endpoint fast, although CSP allowlisted all hosts and
     // CORS * verified from VM — so the chain gained a 443 bnbchain
@@ -194,16 +198,15 @@ export const FLOWS = [
     // anchor the range, then eth_getLogs for the latest 20 blocks.
     plain: 'Event log query',
     name: 'BNB Chain event log query (testnet 20 blocks / mainnet 5 blocks)',
-    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 20 blocks on testnet / 5 blocks on mainnet read-only (a block range, not the latest matching log entries; mainnet range is small because WBNB mainnet log volume + public rate limits) for WBNB contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (4-endpoint public RPC fallback chain, publicnode first — the only keyless endpoint verified serving eth_getLogs — plus a 443 bnbchain host, every attempt logged)',
-    host: 'bsc-testnet-rpc.publicnode.com (+ 3 fallbacks)',
+    purpose: 'Routing: executed via Nym mixnet. Shielded eth_getLogs on-chain log lookup (not an explorer): scans the latest 20 blocks on testnet / 5 blocks on mainnet read-only (a block range, not the latest matching log entries; mainnet range is small because WBNB mainnet log volume + public rate limits) for WBNB contract logs; match count is however many logs fall in that range. Evidence status VERIFIED \u2014 NYM SUCCESS only after a successful mixnet eth_getLogs response; the eth_blockNumber anchor alone never verifies F5 (anchor: 4-endpoint public RPC fallback chain; eth_getLogs log query: publicnode only — the only keyless endpoint verified serving eth_getLogs, bnbchain dataseed eth_getLogs is disabled and not counted as a log fallback; range from-to blocks shown in every log-query log detail)',
+    host: 'bsc-testnet-rpc.publicnode.com (log query; anchor + 3 fallbacks)',
     url: 'https://bsc-testnet-rpc.publicnode.com',
-    endpoints: [
-      { host: 'bsc-testnet-rpc.publicnode.com', url: 'https://bsc-testnet-rpc.publicnode.com' },
-      { host: 'bsc-testnet.bnbchain.org', url: 'https://bsc-testnet.bnbchain.org' },
-      { host: 'data-seed-prebsc-1-s1.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545' },
-      { host: 'data-seed-prebsc-1-s2.bnbchain.org:8545', url: 'https://data-seed-prebsc-1-s2.bnbchain.org:8545' },
-    ],
+    endpoints: NETWORKS.testnet.rpcEndpoints,
     endpointsByNetwork: { testnet: NETWORKS.testnet.rpcEndpoints, mainnet: NETWORKS.mainnet.rpcEndpoints },
+    logEndpointsByNetwork: {
+      testnet: [NETWORKS.testnet.rpcEndpoints[0]],
+      mainnet: [NETWORKS.mainnet.rpcEndpoints[0]],
+    },
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
     retryOnceOnTimeout: true,
     // Step 1 (eth_blockNumber): hex result. Step 2 (eth_getLogs):

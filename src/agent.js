@@ -107,6 +107,9 @@ export async function runFlow(flowId, opts) {
       const fromBlock = Math.max(0, latest - range + 1); // inclusive range = exactly latest `range` blocks
       const r = await shieldedRequest('F5', {
         ...opts, evidence: 'log-query',
+        // Range visible in every log-query detail, failure too
+        // (Today 2026-12-17: range was only on success summary).
+        detailSuffix: `; range blocks ${fromBlock.toLocaleString()}\u2013${latest.toLocaleString()} (${range} blocks)`, 
         init: rpc('eth_getLogs', [{
           fromBlock: `0x${fromBlock.toString(16)}`,
           toBlock: `0x${latest.toString(16)}`,
