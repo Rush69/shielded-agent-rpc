@@ -362,3 +362,33 @@ main { padding-top: 4px; }
 #recorded-evidence, .judge-card, .manual-controls {
   scroll-margin-top: var(--sticky-topbar-offset);
 }
+
+/* v0.4.7 Today polish: compact sticky header on scroll, explicit
+   live-vs-recorded scope, collapsible flow + Threat sections.
+   Presentation only; routing/CSP/evidence logic unchanged. */
+.topbar { transition: padding .18s ease; }
+.topbar h1, .tagline, .status-strip .pill { transition: font-size .18s ease, opacity .18s ease, padding .18s ease; }
+body.header-compact .topbar { padding-top: 7px; padding-bottom: 7px; }
+body.header-compact .topbar h1 { font-size: 16px; }
+body.header-compact .tagline { display: none; }
+body.header-compact .status-strip { margin-top: 5px; gap: 5px; }
+body.header-compact .status-strip .pill { font-size: 11px; padding: 3px 8px; }
+.scope-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 12px; }
+@media (max-width: 520px) { .scope-grid { grid-template-columns: 1fr; } }
+.scope-card { border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; line-height: 1.45; min-width: 0; }
+.scope-card strong, .scope-card span { display: block; overflow-wrap: anywhere; }
+.scope-live { border: 1px solid rgba(38,217,162,.55); background: rgba(38,217,162,.07); }
+.scope-live strong { color: var(--shield); }
+.scope-recorded { border: 1px dashed var(--muted); background: rgba(157,176,193,.05); }
+.scope-recorded strong { color: var(--muted); }
+.flow-details > summary { list-style: none; }
+.flow-details > summary::-webkit-details-marker { display: none; }
+.flow-summary { display: grid; gap: 3px; cursor: pointer; min-height: 44px; align-content: center; }
+.flow-summary-main { font-size: 15px; overflow-wrap: anywhere; }
+.flow-summary .flow-status { text-align: left; }
+.flow-details[open] > .flow-summary { border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 10px; }
+.threat-section { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); padding: 0 12px; margin: 10px 0; }
+.threat-section > summary { cursor: pointer; font-weight: 800; min-height: 48px; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.threat-section > summary span { color: var(--muted); font-weight: 600; font-size: 13px; }
+.threat-section[open] { padding-bottom: 8px; }
+.threat-section h3 { margin-top: 14px; }

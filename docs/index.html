@@ -60,8 +60,8 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-C3QHKtVM.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-C-TXbi7O.css">
+  <script type="module" crossorigin src="./assets/index-T7JxrTaT.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DF6BD7HJ.css">
 </head>
 <body>
 <header class="topbar">
@@ -178,6 +178,10 @@
   <section id="tab-report" class="tab">
     <div class="card">
       <h2>Routing Report</h2>
+      <div class="scope-grid" aria-label="Evidence scope separation">
+        <div class="scope-card scope-live"><strong>Live session</strong><span id="live-scope">Selected network only; results below are this browser session.</span></div>
+        <div class="scope-card scope-recorded"><strong>Recorded evidence</strong><span>BSC testnet (97) phone captures only — not live, not mainnet evidence.</span></div>
+      </div>
       <p class="coverage"><span id="coverage-score">0 of 5 flows verified live this session</span></p>
       <p class="muted" id="coverage-sub">Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass).</p>
       <div id="report-pending" class="pending-box hidden"></div>
@@ -206,24 +210,30 @@
     <div class="card">
       <h2>Threat model</h2>
       <div class="boundary" aria-label="Privacy boundaries summary">
-        <div><span>Source IP masking</span><strong class="yes">Protected from destinations</strong></div>
+        <div><span>Source IP masking</span><strong class="yes">Source IP hidden from the destination via the tested Nym route</strong></div>
         <div><span>Cross-provider linkability</span><strong class="yes">Reduced</strong></div>
         <div><span>On-chain transaction privacy</span><strong class="no">Not protected</strong></div>
         <div><span>Request content confidentiality</span><strong class="no">Not provided</strong></div>
       </div>
-      <h3>What this protects</h3>
-      <ul>
-        <li>Network metadata: your IP, timing, and query pattern as seen by RPC / price providers.</li>
-        <li>Linkability between your agent's requests across providers.</li>
-      </ul>
-      <h3>What this does not protect</h3>
-      <ul>
-        <li>On-chain privacy. Addresses and transactions on BNB Chain remain public.</li>
-        <li>Request content. Destinations see what you ask unless it is separately encrypted.</li>
-        <li>Arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic.</li>
-        <li>Your ISP can still see that you use Nym. The entry gateway sees your connecting IP.</li>
-      </ul>
-      <h3>Enforcement, honestly</h3>
+      <details class="threat-section" open>
+        <summary>Protected <span>(Dilindungi)</span></summary>
+        <ul>
+          <li>Source IP hidden from the destination via the tested Nym route; the destination sees a Nym exit IP instead.</li>
+          <li>Network metadata: your IP, timing, and query pattern as seen by RPC / price providers.</li>
+          <li>Linkability between your agent's requests across providers is reduced.</li>
+        </ul>
+      </details>
+      <details class="threat-section">
+        <summary>Not protected <span>(Tidak dilindungi)</span></summary>
+        <ul>
+          <li>On-chain privacy. Addresses and transactions on BNB Chain remain public.</li>
+          <li>Request content. Destinations see what you ask unless it is separately encrypted.</li>
+          <li>Arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic.</li>
+          <li>Your ISP can still see that you use Nym. The entry gateway sees your connecting IP.</li>
+        </ul>
+      </details>
+      <details class="threat-section">
+        <summary>Enforcement limits <span>(Batas penegakan)</span></summary>
       <ul>
         <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
         <li><strong>Leak Guard:</strong> detects and logs direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation on the main thread outside the gateway. Detection is not prevention. It cannot see inside workers (including the SDK worker): a worker opening a <code>wss:</code> connection (allowed scheme) would not be detected by Leak Guard. CSP <code>worker-src</code> limits worker scripts to this origin/blob; no stronger worker claim is made.</li>
@@ -253,6 +263,7 @@
       Baseline then needs a reload; shielded flows continue via Nym.</p>
       <button id="lockdown-run" class="btn">Lock down clearnet + probe declared host</button>
       <p class="muted" id="lockdown-verdict">Not applied this session.</p>
+      </details>
       <p class="muted">Read-only on testnet and mainnet. No wallet connection, no signing, no real funds.
       Sample is the public WBNB contract. F3 LLM prompt contains public chain facts only, shielded-only.</p>
     </div>

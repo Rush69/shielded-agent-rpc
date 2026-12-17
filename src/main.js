@@ -12,6 +12,12 @@ import {
 
 installLeakGuard();
 
+// Presentation only: shrink sticky header after scrolling so Report /
+// Threat content gets phone space; status pills remain visible.
+const syncCompactHeader = () => document.body.classList.toggle('header-compact', window.scrollY > 48);
+window.addEventListener('scroll', syncCompactHeader, { passive: true });
+syncCompactHeader();
+
 const $ = (id) => document.getElementById(id);
 let mode = 'shielded';
 let abort = null;
@@ -447,7 +453,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.6', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.7', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -536,6 +542,10 @@ function renderReport() {
   const r = buildReport();
   const n = r.coverage.verifiedFlows;
   // Lead with the verified count (Today hierarchy), narrow claim under it.
+  const network = getNetwork();
+  $('live-scope').textContent = network.id === 'mainnet'
+    ? 'BSC mainnet read-only (chain 56) selected. Live counts/cards below are this session only; recorded testnet evidence is separate.'
+    : 'BSC testnet (chain 97) selected. Live counts/cards below are this session only; recorded evidence is separate.';
   $('coverage-score').textContent = `${n} of ${r.coverage.configuredFlows} flows verified live this session`;
   $('coverage-sub').textContent = `Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass). ${r.claim}`;
   $('count-declared').textContent = r.coverage.declaredFlows;
@@ -560,10 +570,13 @@ function renderReport() {
       ? f.observations.map((e) => `${fmtTime(e.at)} · ${e.route} · ${e.status} · ${secs(e.latencyMs)} · ${e.detail || ''}`).join('\n')
       : 'No runs this session.';
     return `<article class="flow-card">
-      <div class="flow-head">
-        <h3>${escapeHtml(f.plain || f.name)} <span class="meta">(${f.id} · ${escapeHtml(f.name)})</span></h3>
+      <details class="flow-details">
+      <summary class="flow-summary">
+        <span class="flow-summary-main"><strong>${escapeHtml(f.plain || f.name)}</strong> <span class="meta">${f.id}</span></span>
         <span class="flow-status ${st.cls}">${st.label}</span>
-      </div>
+        <span class="meta">${obs ? `${escapeHtml(obs.route)} · ${secs(obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail</span>
+      </summary>
+      <h3>${escapeHtml(f.plain || f.name)} <span class="meta">(${f.id} · ${escapeHtml(f.name)})</span></h3>
       <dl class="flow-grid">
         <div><dt>Route</dt><dd>${obs ? escapeHtml(obs.route) : `${f.declaredRoute} (declared)`}</dd></div>
         <div><dt>Endpoint</dt><dd class="mono">${escapeHtml(obs?.detail || f.host)}</dd></div>
@@ -579,6 +592,7 @@ function renderReport() {
           · Clearnet runs: ${f.clearnetRuns}</p>
         <p class="flow-meta">${escapeHtml(f.purpose)}</p>
         <pre class="trace">${escapeHtml(JSON.stringify({ ...f, observations: undefined }, null, 2))}</pre>
+      </details>
       </details>
     </article>`;
   }).join('');

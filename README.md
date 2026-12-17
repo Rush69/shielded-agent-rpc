@@ -339,3 +339,14 @@ no private keys. Sample addresses/contracts are public read-only.
 
 ## Status v0.4.6 (17 Dec 2026) — sticky badge overlap fix
 - Sticky topbar got defined padding/bottom edge/shadow; html scroll-padding-top and section/card scroll-margin-top reserve the full topbar height (176px, 216px on narrow phones) so section titles land below the badge strip, never underneath. Tab switches start at top.
+
+## Status v0.4.7 (17 Dec 2026) — Today Report/Threat polish
+- Presentation only: sticky header compacts on scroll; Routing Report
+  separates live selected-network session scope from recorded BSC testnet
+  evidence; per-flow detail is in collapsible cards with status summary
+  visible. Threat Model is three collapsible sections (Protected / Not
+  protected / Enforcement limits), with the specific source-IP claim:
+  hidden from the destination via the tested Nym route, while the entry
+  gateway still sees the connecting IP. Routing, CSP, flows and evidence
+  logic unchanged. Phone Judge re-proof required before replacing v0.4.6
+  as frozen.

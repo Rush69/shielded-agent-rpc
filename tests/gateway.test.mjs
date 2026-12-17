@@ -673,3 +673,22 @@ test('planner is explicit; LLM text extraction strict', () => {
   assert.equal(extractLlmText({ choices: [{ message: { content: '' } }] }), null);
   assert.equal(extractLlmText(null), null);
 });
+
+import { readFileSync } from 'node:fs';
+test('v0.4.7 presentation: scope separation, collapsible cards/threat, compact header', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(html, /Live session/);
+  assert.match(html, /Recorded evidence[\s\S]*BSC testnet \(97\) phone captures only — not live, not mainnet/);
+  assert.match(html, /Protected <span>\(Dilindungi\)<\/span>/);
+  assert.match(html, /Not protected <span>\(Tidak dilindungi\)<\/span>/);
+  assert.match(html, /Enforcement limits <span>\(Batas penegakan\)<\/span>/);
+  assert.match(html, /Source IP hidden from the destination via the tested Nym route/);
+  assert.doesNotMatch(html, /Protected from destinations/);
+  assert.match(main, /header-compact/);
+  assert.match(main, /flow-details/);
+  assert.match(main, /recorded testnet evidence is separate/);
+  assert.match(css, /body\.header-compact \.tagline/);
+  assert.equal(buildReport().version, '0.4.7');
+});
