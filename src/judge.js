@@ -85,9 +85,14 @@ export function judgeChecklist(input) {
   // verified flows among F1-F5. Name the set so x/5 vs y/5 never
   // looks contradictory (Today review 2026-12-17).
   const setNote = 'checklist items = IP diff + F1/F2/F5 + CSP bypass, not the F1–F5 flow count';
+  // Scope named in every verdict: this checklist is one run's
+  // snapshot; the header/Report count is the live session state
+  // under the same latest-attempt definition, so at render time a
+  // flow pending here is pending there too (Today 2026-12-17).
+  const scope = recorded ? 'in the recorded run' : 'in this run';
   const headline = verdict === 'PASS'
-    ? `✓ ${prefix} PASS — ${passed}/${items.length} Judge checklist items passed${recorded ? ' in the recorded run' : ' live this session'} (${setNote}).`
-    : `${verdict === 'PARTIAL' ? '◐' : '✗'} ${prefix} ${verdict} — ${passed}/${items.length} Judge checklist items passed (${setNote}). Pending: ${pendingLabels.join('; ')}. Nothing was sent directly as a fallback.`;
+    ? `✓ ${prefix} PASS — ${passed}/${items.length} Judge checklist items passed ${scope} (${setNote}).`
+    : `${verdict === 'PARTIAL' ? '◐' : '✗'} ${prefix} ${verdict} — ${passed}/${items.length} Judge checklist items passed ${scope} (${setNote}). Pending: ${pendingLabels.join('; ')}. Nothing was sent directly as a fallback.`;
 
   return { source: recorded ? 'recorded' : 'live', verdict, passed, total: items.length, items, latencyRows, headline };
 }

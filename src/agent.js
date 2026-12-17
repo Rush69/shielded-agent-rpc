@@ -37,14 +37,17 @@ function rpc(method, params = []) {
 export async function runFlow(flowId, opts) {
   switch (flowId) {
     case 'F1': {
-      const block = await shieldedRequest('F1', { ...opts, init: rpc('eth_blockNumber') });
+      // Evidence tags (Today 2026-12-17): only eth_blockNumber is
+      // F1's proof evidence, matching the Judge item. Balance/supply
+      // sub-requests are logged but never verify/un-verify F1.
+      const block = await shieldedRequest('F1', { ...opts, evidence: 'block-number', init: rpc('eth_blockNumber') });
       if (opts.signal?.aborted) {
         return { blockNumber: null, balanceWei: null, entries: [block.entry] };
       }
-      const balance = await shieldedRequest('F1', { ...opts, init: rpc('eth_getBalance', [getNetwork().sample, 'latest']) });
+      const balance = await shieldedRequest('F1', { ...opts, evidence: 'balance', init: rpc('eth_getBalance', [getNetwork().sample, 'latest']) });
       if (opts.signal?.aborted) return { blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null, balanceWei: null, wbnbSupplyWei: null, entries: [block.entry, balance.entry] };
       // Substantive eth_call: WBNB totalSupply() on BSC testnet.
-      const supply = await shieldedRequest('F1', { ...opts, init: rpc('eth_call', [{ to: getNetwork().logContract, data: '0x18160ddd' }, 'latest']) });
+      const supply = await shieldedRequest('F1', { ...opts, evidence: 'supply', init: rpc('eth_call', [{ to: getNetwork().logContract, data: '0x18160ddd' }, 'latest']) });
       return {
         blockNumber: block.data?.result ? parseInt(block.data.result, 16) : null,
         balanceWei: balance.data?.result ? BigInt(balance.data.result).toString() : null,

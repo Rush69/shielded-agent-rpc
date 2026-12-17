@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
 import { shieldedRequest, getLog, withAttemptCap, installLeakGuard } from '../src/gateway.js';
 import { createHash } from 'node:crypto';
-import { buildReport, proofFromLog, isFailureStatus } from '../src/report.js';
+import { buildReport, proofFromLog, flowStatusFromLog, isFailureStatus } from '../src/report.js';
 import { judgeChecklist, entriesLatencyMs } from '../src/judge.js';
 import { RECORDED_EVIDENCE, canonicalRecordedJson } from '../src/recorded.js';
 
@@ -527,7 +527,7 @@ test('judge checklist keeps failed/missing items pending, never PASS', () => {
   });
   assert.equal(check.verdict, 'PARTIAL');
   assert.match(check.headline, /Pending:/);
-  assert.match(check.headline, /Judge checklist items passed \(checklist items = IP diff \+ F1\/F2\/F5 \+ CSP bypass, not the F1–F5 flow count\)/);
+  assert.match(check.headline, /Judge checklist items passed in this run \(checklist items = IP diff \+ F1\/F2\/F5 \+ CSP bypass, not the F1–F5 flow count\)/);
   assert.match(check.headline, /Direct fetch to unapproved host denied/);
   assert.equal(check.items.find((i) => i.id === 'flow-F5').status, 'pending');
   assert.equal(check.latencyRows[2].shielded, '—');
@@ -588,7 +588,8 @@ test('recorded hash is canonical-JSON verifiable; verified definition explicit',
   const recomputed = createHash('sha256').update(canonicalRecordedJson()).digest('hex');
   assert.equal(RECORDED_EVIDENCE.contentSha256, recomputed);
   const report = buildReport();
-  assert.match(report.verifiedDefinition, /at least one successful, response-validated shielded/);
+  assert.match(report.verifiedDefinition, /most recent response-validated shielded \(mixnet\) evidence attempt/);
+  assert.match(report.verifiedDefinition, /returns the flow to pending/);
   assert.match(report.verifiedDefinition, /does not mean every attempt/);
   assert.match(report.enforcement.leakGuard, /cannot see inside workers/);
   assert.match(report.enforcement.leakGuard, /XHR\/sendBeacon/);
@@ -689,7 +690,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.15');
+  assert.equal(buildReport().version, '0.4.16');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -754,7 +755,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.15');
+  assert.equal(buildReport().version, '0.4.16');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -790,7 +791,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.15');
+  assert.equal(buildReport().version, '0.4.16');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -818,7 +819,7 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.15');
+  assert.equal(buildReport().version, '0.4.16');
 });
 
 test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
@@ -910,7 +911,7 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
   // Judge caption states the routing-latency definition.
   assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
-  assert.equal(buildReport().version, '0.4.15');
+  assert.equal(buildReport().version, '0.4.16');
 });
 
 
@@ -919,10 +920,82 @@ test('v0.4.15 Today phone polish: version pill, green only on success, micro-tex
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(html, /pill-version[^>]*>v0\.4\.15</);
+  assert.match(html, /pill-version[^>]*>v0\.4\.16</);
   assert.match(css, /\.coverage span \{[^}]*color: var\(--muted\)/);
   assert.match(css, /\.coverage span\.ok \{ color: var\(--shield\); \}/);
   assert.match(main, /coverage-score'\)\.classList\.toggle\('ok', n > 0\)/);
   assert.match(css, /\.meta \{[^}]*font-size: 13px/);
   assert.match(css, /padding-bottom: calc\(84px \+ env\(safe-area-inset-bottom\)\)/);
+});
+
+test('F1 contradiction (Today 2026-12-17): header, Report pending and Judge share latest-attempt status', () => {
+  // Exact screenshot scenario: F1/F2/F4/F5 shielded ok earlier this
+  // session, then a Judge run where F1 clearnet ok but shielded
+  // invalid-response. Previously header/Report said 4/5 incl. F1
+  // (any-entry proof) while Judge had F1 pending (this-run result).
+  const at = (s) => `2026-12-17T07:00:${String(s).padStart(2, '0')}Z`;
+  const e = (flowId, route, status, s, extra = {}) => ({
+    kind: 'flow', flowId, route, status, network: 'testnet', latencyMs: 1000, at: at(s), ...extra,
+  });
+  const log = [
+    e('F1', 'shielded', 'ok', 1, { evidence: 'block-number' }),
+    e('F2', 'shielded', 'ok', 2),
+    e('F4', 'shielded', 'ok', 3),
+    e('F5', 'shielded', 'ok', 4, { evidence: 'log-query' }),
+    // Judge run: clearnet baseline ok never verifies; shielded F1 invalid.
+    e('F1', 'clearnet', 'ok', 5, { evidence: 'block-number' }),
+    e('F1', 'shielded', 'invalid-response', 6, { evidence: 'block-number' }),
+    e('F1', 'shielded', 'ok', 7, { evidence: 'balance' }),
+    e('F2', 'shielded', 'ok', 8),
+    e('F5', 'shielded', 'ok', 9, { evidence: 'log-query' }),
+  ];
+  // One shared definition: F1 failed, the rest verified.
+  assert.equal(flowStatusFromLog(log, 'F1', 'testnet'), 'failed');
+  assert.equal(flowStatusFromLog(log, 'F2', 'testnet'), 'verified');
+  const proof = proofFromLog(log, 'testnet');
+  assert.deepEqual(proof.verifiedFlowIds, ['F2', 'F4', 'F5']);
+  assert.equal(proof.verifiedShieldedFlows, 3);
+  // Report coverage = header count; pending = exact complement.
+  const r = buildReport(log);
+  assert.equal(r.coverage.verifiedFlows, proof.verifiedShieldedFlows);
+  assert.deepEqual(r.pending.map((p) => p.id), ['F1', 'F3', 'bypass']);
+  assert.equal(r.pending[0].status, 'last shielded run: invalid-response');
+  for (const f of r.flows) assert.equal(f.verified, proof.verifiedFlowIds.includes(f.id), f.id);
+  // Judge item derived the same way main.js derives it agrees: pending.
+  const check = judgeChecklist({
+    source: 'live', ip: { changed: true },
+    flows: ['F1', 'F2', 'F5'].map((id) => ({
+      id, attempted: true,
+      shieldedOk: flowStatusFromLog(log, id, 'testnet') === 'verified',
+    })),
+    bypass: { status: 'blocked' },
+  });
+  assert.equal(check.verdict, 'PARTIAL');
+  assert.equal(check.items.find((i) => i.id === 'flow-F1').status, 'fail');
+  assert.match(check.headline, /passed in this run/);
+  // Intra-run sub-requests: balance/supply never verify or un-verify F1.
+  const blockOkBalanceBad = [
+    e('F1', 'shielded', 'ok', 1, { evidence: 'block-number' }),
+    e('F1', 'shielded', 'invalid-response', 2, { evidence: 'balance' }),
+    e('F1', 'shielded', 'failed', 3, { evidence: 'supply' }),
+  ];
+  assert.equal(flowStatusFromLog(blockOkBalanceBad, 'F1', 'testnet'), 'verified');
+  // Cancelled attempt is not decisive either way.
+  const cancelledAfterOk = [
+    e('F2', 'shielded', 'ok', 1),
+    e('F2', 'shielded', 'cancelled', 2),
+  ];
+  assert.equal(flowStatusFromLog(cancelledAfterOk, 'F2', 'testnet'), 'verified');
+  // Recovery: a later shielded success re-verifies (flaky exit).
+  const recovered = [...log, e('F1', 'shielded', 'ok', 10, { evidence: 'block-number' })];
+  assert.equal(flowStatusFromLog(recovered, 'F1', 'testnet'), 'verified');
+  assert.deepEqual(proofFromLog(recovered, 'testnet').verifiedFlowIds, ['F1', 'F2', 'F4', 'F5']);
+  // main.js Judge handler must use the shared status, agent.js tags F1 evidence.
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /flowStatusFromLog\(getLog\(\), flowId, runNetwork\.id\) === 'verified'/);
+  const agent = readFileSync(new URL('../src/agent.js', import.meta.url), 'utf8');
+  assert.match(agent, /evidence: 'block-number'/);
+  assert.match(agent, /evidence: 'balance'/);
+  assert.match(agent, /evidence: 'supply'/);
+  assert.equal(buildReport().version, '0.4.16');
 });

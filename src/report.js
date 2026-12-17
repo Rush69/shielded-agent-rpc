@@ -12,22 +12,49 @@ function median(nums) {
   return s[Math.floor(s.length / 2)];
 }
 
-// Shared proof state (Today review): Console Proof, Flow log and Routing
-// Report all derive from the same gateway log, so they can never
-// contradict each other (e.g. "No proof yet" above successful flows
-// from a Leak Audit run). Pure function of the log — unit-testable.
-// Verified = successful mixnet evidence. F5 is stricter: only the
-// eth_getLogs response counts (evidence 'log-query'); its
-// eth_blockNumber anchor succeeding alone never verifies F5.
-export function isVerifiedEntry(e, networkId = getNetwork().id) {
-  if (e.kind !== 'flow' || e.route !== 'shielded' || e.status !== 'ok') return false;
+// Shared proof state (Today review): Console Proof, Flow log, Routing
+// Report and the Judge Demo per-flow status all derive from the same
+// gateway log via flowStatusFromLog(), so they can never contradict
+// each other. Pure function of the log — unit-testable.
+//
+// ONE per-flow status definition (Today 2026-12-17, F1 contradiction:
+// header 4/5 incl. F1 while the Judge block had F1 pending): a flow is
+// verified only while its LATEST decisive shielded evidence attempt
+// succeeded. An earlier success never keeps a flow verified after a
+// later failed/invalid shielded attempt, and a clearnet success never
+// counts. Evidence attempt = the request that proves the flow: F1
+// eth_blockNumber (its balance/supply sub-requests are tagged
+// evidence 'balance'/'supply' and never verify or un-verify F1 —
+// previously a balance ok counted F1 verified while the Judge item,
+// keyed on blockNumber, stayed pending), F5 eth_getLogs (evidence
+// 'log-query'; its anchor never counts). Untagged legacy/test F1
+// entries count as block evidence. Cancelled/not-configured attempts
+// are not decisive: cancelling a run neither verifies nor erases.
+export function isEvidenceEntry(e, networkId = getNetwork().id) {
+  if (e.kind !== 'flow' || e.route !== 'shielded') return false;
   // F1/F5 evidence is network-specific: a testnet success must not
   // count toward a mainnet-scoped Report headline (and vice versa)
   // after toggling network mid-session (audit 2026-12-17). F2/F3/F4
   // are network-independent. Untagged legacy/test entries count.
   if ((e.flowId === 'F1' || e.flowId === 'F5') && e.network && e.network !== networkId) return false;
   if (e.flowId === 'F5') return e.evidence === 'log-query';
+  if (e.flowId === 'F1') return e.evidence == null || e.evidence === 'block-number';
   return true;
+}
+
+export function isVerifiedEntry(e, networkId = getNetwork().id) {
+  return e.status === 'ok' && isEvidenceEntry(e, networkId);
+}
+
+// 'verified' | 'failed' | 'not-run' for one flow, from its latest
+// decisive (ok or failure-status) shielded evidence entry.
+export function flowStatusFromLog(log, flowId, networkId = getNetwork().id) {
+  const decisive = log.filter((e) => e.flowId === flowId
+    && isEvidenceEntry(e, networkId)
+    && (e.status === 'ok' || isFailureStatus(e.status)));
+  const last = decisive.at(-1);
+  if (!last) return 'not-run';
+  return last.status === 'ok' ? 'verified' : 'failed';
 }
 
 // Every non-ok terminal flow outcome is a failure for banner/proof
@@ -42,10 +69,12 @@ export function isFailureStatus(status) {
 
 export function proofFromLog(log, networkId = getNetwork().id) {
   const flowEntries = log.filter((e) => e.kind === 'flow');
-  // Only declared flows count: an undeclared flowId in the log must
-  // never inflate the badge past the Report's covered-flow count.
-  const declared = new Set(FLOWS.map((f) => f.id));
-  const verified = new Set(flowEntries.filter((e) => isVerifiedEntry(e, networkId)).map((e) => e.flowId).filter((id) => declared.has(id)));
+  // Only declared flows count, each by the shared latest-attempt
+  // status: an undeclared flowId never inflates the badge, and a
+  // flow whose latest shielded evidence attempt failed is pending
+  // here exactly as in the Report pending list and Judge checklist.
+  const verified = new Set(FLOWS.map((f) => f.id)
+    .filter((id) => flowStatusFromLog(log, id, networkId) === 'verified'));
   const latest = [...flowEntries].reverse().slice(0, 4);
   return {
     hasProof: flowEntries.length > 0,
@@ -69,7 +98,11 @@ export function buildReport(log = getLog()) {
     const shielded = flowRuns.filter((e) => e.flowId === f.id && e.route === 'shielded');
     const clearnet = flowRuns.filter((e) => e.flowId === f.id && e.route === 'clearnet');
     const okShielded = shielded.filter(isVerifiedEntry);
-    const lastShielded = shielded.at(-1) || null;
+    // Last decisive evidence attempt (same entry flowStatusFromLog
+    // keys on), so a pending flow's "last shielded run" can never
+    // read 'ok' from a balance/supply sub-request or a stale success.
+    const lastShielded = shielded.filter((e) => isEvidenceEntry(e)
+      && (e.status === 'ok' || isFailureStatus(e.status))).at(-1) || null;
     return {
       id: f.id,
       plain: f.plain,
@@ -79,13 +112,19 @@ export function buildReport(log = getLog()) {
       declaredRoute: f.route,
       notConfigured: !!f.notConfigured,
       verified: proof.verifiedFlowIds.includes(f.id),
-      // Verified on the other network only: pending here, labelled
-      // as such instead of a misleading 'last run: ok' failure.
-      verifiedOtherNetwork: !proof.verifiedFlowIds.includes(f.id)
-        && shielded.some((e) => e.status === 'ok' && e.network && e.network !== getNetwork().id
-          && (f.id !== 'F5' || e.evidence === 'log-query')),
+      // Verified on the other network only (network-scoped F1/F5,
+      // no decisive attempt on this network yet, latest decisive
+      // attempt there succeeded): pending here, labelled as such
+      // instead of a misleading 'last run: ok' failure. A failure
+      // on THIS network is reported as that failure, never masked
+      // by an other-network success.
+      verifiedOtherNetwork: (f.id === 'F1' || f.id === 'F5')
+        && flowStatusFromLog(log, f.id) === 'not-run'
+        && flowStatusFromLog(log, f.id, getNetwork().id === 'mainnet' ? 'testnet' : 'mainnet') === 'verified',
       shieldedRuns: shielded.length,
-      shieldedOk: okShielded.length,
+      // Run statistic over every shielded entry (incl. F1 balance/
+      // supply sub-requests); the median below is evidence-only.
+      shieldedOk: shielded.filter((e) => e.status === 'ok').length,
       clearnetRuns: clearnet.length,
       medianShieldedMs: median(okShielded.map((e) => e.routingMs ?? e.latencyMs)),
       medianClearnetMs: median(clearnet.filter((e) => e.status === 'ok').map((e) => e.latencyMs)),
@@ -121,9 +160,9 @@ export function buildReport(log = getLog()) {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.4.15',
-    verifiedDefinition: 'Verified = at least one successful, response-validated shielded (mixnet) request for that flow in this session (F5: eth_getLogs response only, never its anchor). It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
-    claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
+    version: '0.4.16',
+    verifiedDefinition: 'Verified = the most recent response-validated shielded (mixnet) evidence attempt for that flow in this session succeeded (F1: eth_blockNumber; F5: eth_getLogs response only, never its anchor). A later failed/invalid shielded attempt returns the flow to pending — an earlier success or a clearnet success never keeps it verified, so this count, the pending list and the Judge checklist per-flow status always agree. It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
+    claim: 'Narrow claim: the flows marked verified most recently returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
     generatedAt: new Date().toISOString(),
     network: `${getNetwork().label} (chain ${getNetwork().chainId})`,
@@ -133,7 +172,7 @@ export function buildReport(log = getLog()) {
       verifiedFlows: covered.length,
       shieldedOkFlows: covered.length,
       clearnetApplicationFlows: flowRuns.filter((e) => e.route === 'clearnet').length,
-      note: 'A flow counts as covered only after a successful mixnet request with routing evidence. All 5 declared flows are configured in v0.4.0 (F3 LLM via free keyless endpoint, shielded-only, public facts only); unverified flows stay pending above.',
+      note: 'A flow counts as covered only while its latest shielded evidence attempt succeeded; a later failure returns it to pending above. All 5 declared flows are configured in v0.4.0 (F3 LLM via free keyless endpoint, shielded-only, public facts only).',
     },
     flows,
     exceptions: EXCEPTIONS,

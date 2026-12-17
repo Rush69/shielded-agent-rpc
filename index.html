@@ -71,7 +71,7 @@
       <p id="tunnel-pill" class="pill pill-idle">Tunnel idle · no request is using Nym</p>
       <p id="verified-badge" class="pill pill-badge">0/5 flows verified live this session</p>
       <p id="network-badge" class="pill pill-network">BSC testnet · 97</p>
-      <p class="pill pill-version" aria-label="App version">v0.4.15</p>
+      <p class="pill pill-version" aria-label="App version">v0.4.16</p>
     </div>
   </div>
 </header>
@@ -221,9 +221,12 @@
       </div>
       <details class="report-section">
         <summary>What “verified” means — and its limits</summary>
-        <p class="muted small">Verified = at least one successful, response-validated
-        shielded request in this session (F5: eth_getLogs only). It does not mean
-        every attempt succeeded or the route is still healthy. An unrun flow is
+        <p class="muted small">Verified = the most recent response-validated
+        shielded evidence attempt in this session succeeded (F1: eth_blockNumber;
+        F5: eth_getLogs only). A later failed/invalid shielded attempt returns
+        the flow to pending — an earlier or clearnet success never keeps it
+        verified. It does not mean every attempt succeeded or the route is
+        still healthy. An unrun flow is
         not evidence of shielding. All 5 flows are configured (F3 LLM
         shielded-only, public facts only); unverified flows stay pending above.</p>
         <p class="muted small" id="report-claim"></p>

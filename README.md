@@ -433,5 +433,17 @@ no private keys. Sample addresses/contracts are public read-only.
 - Micro-text 12→13px, tabbar 11→12px, bottom padding raised.
 - No routing/CSP/evidence change. Unit 45/45.
 
+## Status v0.4.16 (17 Dec 2026) — F1 contradiction fix (Today review)
+- One shared per-flow status definition: a flow counts verified only
+  while its latest shielded evidence attempt succeeded (F1:
+  eth_blockNumber; F5: eth_getLogs). A later failed/invalid shielded
+  attempt returns it to pending; an earlier success or a clearnet
+  success never keeps it verified.
+- Header badge, Report count + pending list and Judge checklist
+  per-flow status all derive from that definition, so they cannot
+  contradict (header 4/5 incl. F1 while Judge had F1 pending).
+- F1 balance/supply sub-requests are evidence-tagged and never
+  verify/un-verify F1. No routing/CSP change. Unit 46/46.
+
 ## License
 MIT — see LICENSE.

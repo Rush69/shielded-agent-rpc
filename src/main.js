@@ -2,7 +2,7 @@ import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS, getNetwork, setNetwork } from './flows.js';
 import { recordDeviceRun } from './reliability.js';
 import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
-import { buildReport, downloadReport, proofFromLog, isFailureStatus } from './report.js';
+import { buildReport, downloadReport, proofFromLog, flowStatusFromLog, isFailureStatus } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 import { judgeChecklist, entriesLatencyMs } from './judge.js';
 import {
@@ -202,12 +202,12 @@ function renderProof() {
       : '✗ Nothing verified yet this session — failures below are shown, not hidden.';
     summary.innerHTML = `
       <p class="proof-head">${escapeHtml(verdict)}</p>
-      <p class="meta">Flow count: ${n} of ${FLOWS.length} declared flows (F1–F5) verified live this session. The Judge demo checklist is a different count — its 5 items are IP diff (F4) + F1/F2/F5 + CSP bypass (no F3) — so the two x/5 numbers can differ. Recorded past runs are separate, in the Report tab.</p>
+      <p class="meta">Flow count: ${n} of ${FLOWS.length} declared flows (F1–F5) verified live this session — a flow counts only while its latest shielded attempt succeeded, so a later failure returns it to pending, matching the Judge checklist. The Judge demo checklist is still a different count — its 5 items are IP diff (F4) + F1/F2/F5 + CSP bypass (no F3) — so the two x/5 numbers can differ. Recorded past runs are separate, in the Report tab.</p>
       <ul class="proof-latest">${proof.latest.map((e) => `
         <li><span class="${e.status === 'ok' ? 'ok' : isFailureStatus(e.status) ? 'bad' : ''}">${escapeHtml(plainLabel(e.flowId))} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
         · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`).join('')}
       </ul>
-      <p class="meta">Same evidence as the Flow log and Routing Report. Verified = a successful mixnet request this session; it does not prove every possible request is leak-free.</p>`;
+      <p class="meta">Same evidence as the Flow log and Routing Report. Verified = the latest shielded evidence attempt succeeded this session (an earlier success or clearnet success never keeps a flow verified after a failure); it does not prove every possible request is leak-free.</p>`;
   }
   $('proof-card').classList.toggle('has-failure', proof.latestFailed);
   $('proof-card').classList.toggle('has-result', proof.anyOk && !proof.latestFailed);
@@ -506,8 +506,13 @@ $('judge-demo').addEventListener('click', async () => {
       if (signal.aborted) break;
       stage(`Step 3 of 3 · ${plainLabel(flowId)} through Nym…`);
       const r = await runFlow(flowId, { mode: 'shielded', signal, onStage: stage });
-      const ok = flowId === 'F5' ? !!r.logQuery
-        : flowId === 'F1' ? r.blockNumber != null : r.bnbUsd != null;
+      // Shared per-flow status (Today 2026-12-17): the Judge item,
+      // header badge and Report pending all read the same latest
+      // shielded evidence attempt from the log — this run's attempts
+      // are the latest, so a failed F1 here is pending everywhere,
+      // never verified from an earlier success or the clearnet
+      // baseline. (A cancelled run renders no checklist at all.)
+      const ok = flowStatusFromLog(getLog(), flowId, runNetwork.id) === 'verified';
       flowData[flowId] = {
         ...flowData[flowId],
         id: flowId,
@@ -550,7 +555,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.15', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.16', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
