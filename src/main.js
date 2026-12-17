@@ -144,12 +144,14 @@ function renderFailure(entry) {
   if (isFailureStatus(entry.status)) {
     bannerFlow = entry.flowId;
     const attempt = /\(attempt (\d+)\/(\d+)\)/.exec(entry.detail || '');
-    const retryNote = attempt && Number(attempt[1]) < Number(attempt[2])
+    const retryNote = entry.status === 'tunnel-unavailable'
+      ? 'Request was not sent, so endpoint fallback cannot help — every endpoint needs the same tunnel. Retry shielded rebuilds on a fresh gateway; no clearnet fallback.'
+      : attempt && Number(attempt[1]) < Number(attempt[2])
       ? `Fallback retry ${Number(attempt[1]) + 1}/${attempt[2]} runs automatically — watch the stage above.`
       : attempt
         ? 'All declared fallback endpoints failed this run. No clearnet fallback was used. Retry the shielded request — recovery is single-flight and bounded.'
         : 'See the flow log and Routing Report for the full evidence.';
-    banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId ? plainLabel(entry.flowId) : 'Nym connection')} failed${entry.status !== 'failed' ? ` (${escapeHtml(entry.status)})` : ''}</strong>
+    banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId ? plainLabel(entry.flowId) : 'Nym connection')} ${entry.status === 'tunnel-unavailable' ? 'not verified — Nym tunnel unavailable' : `failed${entry.status !== 'failed' ? ` (${escapeHtml(entry.status)})` : ''}`}</strong>
       · ${(entry.latencyMs / 1000).toFixed(1)}s<br>
       ${escapeHtml(failureVerdict(entry))}<br>
       <span class="mono">${escapeHtml(entry.detail || '')}</span><br>${retryNote}
@@ -555,7 +557,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.16', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.17', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });

@@ -445,5 +445,18 @@ no private keys. Sample addresses/contracts are public read-only.
 - F1 balance/supply sub-requests are evidence-tagged and never
   verify/un-verify F1. No routing/CSP change. Unit 46/46.
 
+## Status v0.4.17 (17 Dec 2026) — F1 tunnel vs invalid (Today review)
+- Tunnel setup failure is its own status `tunnel-unavailable`
+  ("not verified — Nym tunnel unavailable", request never sent),
+  never conflated with an endpoint `invalid-response`. The
+  endpoint fallback chain stops there instead of repeating setup
+  per endpoint; banner retry rebuilds on a fresh gateway.
+- Invalid/HTTP-error bodies log the JSON-RPC error code + message
+  (truncated, IP-shaped strings redacted) in detail + `rpcError`,
+  so shared-exit rate-limit (-32005) is diagnosable from evidence.
+- Whole chain invalid-response (shielded only): one bounded retry
+  of the first endpoint on a fresh tunnel/new exit. No clearnet
+  fallback. Unit 47/47.
+
 ## License
 MIT — see LICENSE.

@@ -287,6 +287,29 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
   return waitOrAbort(tunnelPromise, signal);
 }
 
+// JSON-RPC / provider error from an invalid or HTTP-error body,
+// kept in the log detail so an invalid-response is diagnosable
+// (rate-limit -32005 at a shared Nym exit looks nothing like a
+// tunnel failure). Message is truncated and IP-shaped strings are
+// redacted: evidence must never republish an address.
+export function rpcErrorDetail(data) {
+  const err = data?.error;
+  let code = err?.code;
+  let message = err?.message;
+  if (message == null && typeof data?.message === 'string') message = data.message;
+  if (message == null && typeof data?.result === 'string' && data?.status === '0') message = data.result;
+  if (code == null && message == null) return null;
+  const clean = String(message ?? '')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]')
+    .replace(/\b[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,}\b/g, '[ip]')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .trim().slice(0, 160);
+  return {
+    code: typeof code === 'number' || typeof code === 'string' ? code : null,
+    message: clean || null,
+  };
+}
+
 /**
  * The one door out. mode: 'shielded' (mixnet) | 'clearnet' (Leak Audit only,
  * always labelled). Undeclared flows are refused by policy.
@@ -330,6 +353,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   let lastEntry = null;
   let sawTimeout = false;
   let sawNetworkError = false;
+  let sawInvalidResponse = false;
   let retried = false;
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
@@ -425,11 +449,16 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       // a transient network/reset failure, not a timeout. It gets
       // the same one bounded retry of the first endpoint.
       if (/failed to fetch|network ?error|load failed/i.test(msg)) sawNetworkError = true;
+      const tunnelUnavailable = mode === 'shielded' && /Nym tunnel unavailable/i.test(msg);
       const stale = mode === 'shielded' && isStaleGeneration(attemptGeneration, tunnelGeneration);
       if (timedOut && mode === 'shielded') markTunnelDegraded(attemptGeneration);
       lastEntry = {
         kind: 'flow', flowId, route: mode, network: getNetwork().id,
-        status: signal?.aborted ? 'cancelled' : 'failed',
+        // Tunnel setup died before sending: distinct from an
+        // endpoint answering invalidly (Today 2026-12-17). The
+        // request never left the page, so this is not an RPC
+        // invalid-response and must never be labelled as one.
+        status: signal?.aborted ? 'cancelled' : tunnelUnavailable ? 'tunnel-unavailable' : 'failed',
         latencyMs: Date.now() - started, setupMs,
         routingMs: Math.max(0, Date.now() - started - setupMs),
         at: new Date().toISOString(),
@@ -438,6 +467,11 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       };
       emit(lastEntry);
       if (signal?.aborted) return { entry: lastEntry, data: null };
+      // Every fallback endpoint needs the same tunnel. If setup
+      // failed, walking the endpoint chain only repeats setup
+      // (68s on phone) without sending anything; stop here and
+      // let the banner's fresh-gateway retry rebuild once.
+      if (tunnelUnavailable) return { entry: lastEntry, data: null };
       if (i === plan.length - 1 && flow.retryOnceOnTimeout && (sawTimeout || sawNetworkError) && !retried) {
         retried = true;
         const why = sawTimeout ? 'timeout' : 'network error';
@@ -449,20 +483,38 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     let data = text;
     try { data = JSON.parse(text); } catch { /* keep text */ }
     const valid = !flow.validate || flow.validate(data);
+    const rpcError = response.ok && valid ? null : rpcErrorDetail(data);
+    const rpcNote = rpcError
+      ? ` — RPC error${rpcError.code != null ? ` ${rpcError.code}` : ''}${rpcError.message ? `: ${rpcError.message}` : ''}`
+      : '';
     lastEntry = {
       kind: 'flow', flowId, route: mode, network: getNetwork().id,
       status: !response.ok ? `http-${response.status}` : valid ? 'ok' : 'invalid-response',
       httpStatus: response.status,
+      ...(rpcError ? { rpcError } : {}),
       latencyMs: Date.now() - started, setupMs,
       routingMs: Math.max(0, Date.now() - started - setupMs),
       at: new Date().toISOString(),
       generation: attemptGeneration, evidence,
-      detail: valid || !response.ok
+      detail: response.ok && valid
         ? `${ep.host}${attemptLabel}`
-        : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body (not counted as verified)`,
+        : !response.ok
+          ? `${ep.host}${attemptLabel}: HTTP ${response.status}${rpcNote} (not counted as verified)`
+          : `${ep.host}${attemptLabel}: HTTP ${response.status} but unexpected body${rpcNote} (not counted as verified)`,
     };
     emit(lastEntry);
     if (response.ok && valid) { lastOkHost.set(`${flowId}:${getNetwork().id}`, ep.host); return { entry: lastEntry, data }; }
+    if (response.ok && !valid) sawInvalidResponse = true;
+    // Whole chain invalid (e.g. every endpoint rate-limiting the
+    // shared Nym exit IP): one bounded retry of the first endpoint
+    // on a FRESH tunnel — a new exit may not be limited. Shielded
+    // only; clearnet would reuse the same source IP. Never a
+    // clearnet fallback, never counted verified unless validated.
+    if (i === plan.length - 1 && mode === 'shielded' && flow.retryOnceOnTimeout
+      && sawInvalidResponse && !sawTimeout && !sawNetworkError && !retried) {
+      retried = true;
+      plan.push({ ep: endpoints[0], label: ' (retry after invalid-response, fresh tunnel)', rebuild: true, forGeneration: attemptGeneration });
+    }
     // HTTP error or invalid body from one endpoint: try next declared.
   }
   return { entry: lastEntry, data: null };

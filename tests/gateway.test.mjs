@@ -690,7 +690,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.16');
+  assert.equal(buildReport().version, '0.4.17');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -755,7 +755,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.16');
+  assert.equal(buildReport().version, '0.4.17');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -791,7 +791,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.16');
+  assert.equal(buildReport().version, '0.4.17');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -819,7 +819,7 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.16');
+  assert.equal(buildReport().version, '0.4.17');
 });
 
 test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
@@ -877,11 +877,11 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   armFreshGateway();
   const failingSetup = async () => { throw new Error('topology unavailable'); };
   const failRun = await shieldedRequest('F1', { tunnelSetup: failingSetup });
-  assert.equal(failRun.entry.status, 'failed');
+  assert.equal(failRun.entry.status, 'tunnel-unavailable');
   assert.ok(failRun.entry.setupMs >= 400, `setupMs ${failRun.entry.setupMs} (two bounded attempts)`);
-  // Last attempt's routingMs is its retry backoff (~2s): backoff is
-  // routing wait, setup is not. Components sum to the total.
-  assert.ok(failRun.entry.routingMs > 1500, `routingMs ${failRun.entry.routingMs} (retry backoff)`);
+  // Chain stops at tunnel failure (no endpoint walk): routing wait
+  // is ~0 because nothing was sent. Components sum to the total.
+  assert.ok(failRun.entry.routingMs < 500, `routingMs ${failRun.entry.routingMs}`);
   assert.ok(Math.abs(failRun.entry.setupMs + failRun.entry.routingMs - failRun.entry.latencyMs) <= 2);
 
   // Leak Audit wait/cancel + live Report detail wiring (DOM code,
@@ -911,7 +911,7 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
   // Judge caption states the routing-latency definition.
   assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
-  assert.equal(buildReport().version, '0.4.16');
+  assert.equal(buildReport().version, '0.4.17');
 });
 
 
@@ -920,7 +920,7 @@ test('v0.4.15 Today phone polish: version pill, green only on success, micro-tex
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(html, /pill-version[^>]*>v0\.4\.16</);
+  assert.match(html, /pill-version[^>]*>v0\.4\.17</);
   assert.match(css, /\.coverage span \{[^}]*color: var\(--muted\)/);
   assert.match(css, /\.coverage span\.ok \{ color: var\(--shield\); \}/);
   assert.match(main, /coverage-score'\)\.classList\.toggle\('ok', n > 0\)/);
@@ -997,5 +997,59 @@ test('F1 contradiction (Today 2026-12-17): header, Report pending and Judge shar
   assert.match(agent, /evidence: 'block-number'/);
   assert.match(agent, /evidence: 'balance'/);
   assert.match(agent, /evidence: 'supply'/);
-  assert.equal(buildReport().version, '0.4.16');
+  assert.equal(buildReport().version, '0.4.17');
+});
+
+
+import { rpcErrorDetail } from '../src/gateway.js';
+
+test('F1 tunnel-unavailable is not invalid; RPC error logged; invalid chain retries fresh tunnel', async () => {
+  // Screenshot 2026-12-17 17:15: F1 died Step 2/3 connecting,
+  // request never sent, yet fallback chain kept walking endpoints.
+  assert.equal(isFailureStatus('tunnel-unavailable'), true);
+  assert.deepEqual(
+    rpcErrorDetail({ error: { code: -32005, message: 'limit exceeded for 203.0.113.9' } }),
+    { code: -32005, message: 'limit exceeded for [ip]' },
+  );
+  armFreshGateway();
+  let setupCalls = 0;
+  const deadSetup = async () => { setupCalls += 1; throw new Error('insufficient valid nodes'); };
+  const beforeDead = getLog().length;
+  const dead = await shieldedRequest('F1', { tunnelSetup: deadSetup, evidence: 'block-number' });
+  assert.equal(dead.entry.status, 'tunnel-unavailable');
+  assert.match(dead.entry.detail, /attempt 1\/4.*tunnel unavailable.*not sent/);
+  assert.equal(getLog().slice(beforeDead).filter((e) => e.kind === 'flow').length, 1);
+  assert.ok(setupCalls >= 1);
+
+  // All 4 endpoints answer JSON-RPC -32005 (shared-exit rate
+  // limit): every invalid detail carries the RPC error, then ONE
+  // fresh-tunnel retry of endpoint 1 succeeds and verifies.
+  let calls = 0;
+  let setups = 0;
+  const setup = async () => {
+    setups += 1;
+    return {
+      mixFetch: async () => {
+        calls += 1;
+        const body = calls <= 4
+          ? { jsonrpc: '2.0', id: 1, error: { code: -32005, message: 'limit exceeded' } }
+          : { jsonrpc: '2.0', id: 1, result: '0x123' };
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+      },
+      disconnectMixTunnel: async () => {},
+    };
+  };
+  const before = getLog().length;
+  const r = await shieldedRequest('F1', { tunnelSetup: setup, evidence: 'block-number' });
+  assert.equal(r.entry.status, 'ok');
+  assert.match(r.entry.detail, /retry after invalid-response, fresh tunnel/);
+  assert.equal(calls, 5);
+  assert.ok(setups >= 2, 'retry rebuilt the tunnel');
+  const added = getLog().slice(before).filter((e) => e.kind === 'flow');
+  assert.equal(added.filter((e) => e.status === 'invalid-response').length, 4);
+  assert.ok(added.slice(0, 4).every((e) => e.rpcError?.code === -32005
+    && /RPC error -32005: limit exceeded/.test(e.detail)));
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /not verified — Nym tunnel unavailable/);
+  assert.equal(buildReport().version, '0.4.17');
 });
