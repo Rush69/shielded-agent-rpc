@@ -1,7 +1,7 @@
 import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS, getNetwork, setNetwork } from './flows.js';
 import { reliabilityStats, recordDeviceRun } from './reliability.js';
-import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, onLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
+import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 import { judgeChecklist, entriesLatencyMs } from './judge.js';
@@ -166,7 +166,7 @@ function renderFailure(entry) {
 // report — updates Proof immediately; it can never say "No proof yet"
 // above successful flows.
 function renderProof() {
-  const proof = proofFromLog(lastLog);
+  const proof = proofFromLog(getLog());
   const hasTaskResult = !$('task-result').classList.contains('hidden');
   $('proof-empty').classList.toggle('hidden', proof.hasProof || hasTaskResult);
   const summary = $('proof-summary');
@@ -176,6 +176,13 @@ function renderProof() {
     const n0 = proof.verifiedShieldedFlows;
     badge.textContent = `${n0 ? '✓ ' : ''}${n0}/${FLOWS.length} flows verified live this session`;
     badge.classList.toggle('pill-badge-ok', n0 > 0);
+    // Shared count: keep the Report headline in lockstep on every log
+    // entry, not only on tab switch (phone bug: badge 1/5, Report 0/5
+    // when Report was opened while a live run was still going).
+    const cov = $('coverage-score');
+    if (cov) cov.textContent = `${n0} of ${FLOWS.length} flows verified live this session`;
+    const cv = $('count-verified');
+    if (cv) cv.textContent = n0;
   }
   if (proof.hasProof) {
     const n = proof.verifiedShieldedFlows;
@@ -453,7 +460,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.7', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.8', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });

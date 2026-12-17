@@ -690,5 +690,24 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat, compact h
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
   assert.match(css, /body\.header-compact \.tagline/);
-  assert.equal(buildReport().version, '0.4.7');
+  assert.equal(buildReport().version, '0.4.8');
+});
+
+test('shared count: badge proof and Report coverage agree on same log', () => {
+  // Regression (phone): badge 1/5 flows, Report 0/5 — Report headline
+  // was only refreshed on tab switch while the badge updated per log
+  // entry. Both must derive the identical count from the same log,
+  // and main.js must push it into the Report headline live.
+  const log = [
+    { kind: 'flow', flowId: 'F4', route: 'clearnet', status: 'ok', latencyMs: 400, at: '2026-12-17T03:00:00Z' },
+    { kind: 'flow', flowId: 'F4', route: 'shielded', status: 'ok', latencyMs: 5200, at: '2026-12-17T03:00:06Z' },
+    { kind: 'flow', flowId: 'F1', route: 'shielded', status: 'failed', latencyMs: 24000, at: '2026-12-17T03:00:30Z' },
+  ];
+  assert.equal(proofFromLog(log).verifiedShieldedFlows, 1);
+  assert.equal(buildReport(log).coverage.verifiedFlows, 1);
+  assert.equal(buildReport(log).coverage.verifiedFlows, proofFromLog(log).verifiedShieldedFlows);
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /proofFromLog\(getLog\(\)\)/);
+  assert.match(main, /\$\('coverage-score'\)/);
+  assert.match(main, /\$\('count-verified'\)/);
 });

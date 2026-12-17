@@ -350,3 +350,10 @@ no private keys. Sample addresses/contracts are public read-only.
   gateway still sees the connecting IP. Routing, CSP, flows and evidence
   logic unchanged. Phone Judge re-proof required before replacing v0.4.6
   as frozen.
+
+## Status v0.4.8 (17 Dec 2026) — shared verified count
+- Phone bug: header badge showed 1/5 flows while Routing Report showed
+  0/5 when Report was opened mid-run — badge updated per log entry,
+  Report headline only on tab switch. Both now derive the identical
+  count from the same log (proofFromLog), and the Report headline is
+  updated live on every log entry.

@@ -39,8 +39,7 @@ export function proofFromLog(log) {
   };
 }
 
-export function buildReport() {
-  const log = getLog();
+export function buildReport(log = getLog()) {
   const flowRuns = log.filter((e) => e.kind === 'flow');
   const flows = FLOWS.map((f) => {
     const shielded = flowRuns.filter((e) => e.flowId === f.id && e.route === 'shielded');
@@ -71,7 +70,10 @@ export function buildReport() {
     };
   });
   const configured = flows.filter((f) => !f.notConfigured);
-  const covered = configured.filter((f) => f.shieldedOk > 0);
+  // Shared count: identical derivation to the header badge
+  // (proofFromLog in main.js), so badge and Report can never disagree.
+  const proof = proofFromLog(log);
+  const covered = configured.filter((f) => proof.verifiedFlowIds.includes(f.id));
   const bypass = log.filter((e) => e.kind === 'bypass-test').at(-1) || null;
   const bypassAttempts = log.filter((e) => e.kind === 'bypass-attempt').length;
 
@@ -91,7 +93,7 @@ export function buildReport() {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.4.7',
+    version: '0.4.8',
     verifiedDefinition: 'Verified = at least one successful, response-validated shielded (mixnet) request for that flow in this session (F5: eth_getLogs response only, never its anchor). It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
