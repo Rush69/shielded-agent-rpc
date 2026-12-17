@@ -689,7 +689,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.14');
+  assert.equal(buildReport().version, '0.4.15');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -754,7 +754,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.14');
+  assert.equal(buildReport().version, '0.4.15');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -790,7 +790,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.14');
+  assert.equal(buildReport().version, '0.4.15');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -818,7 +818,7 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.14');
+  assert.equal(buildReport().version, '0.4.15');
 });
 
 test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
@@ -910,5 +910,19 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
   // Judge caption states the routing-latency definition.
   assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
-  assert.equal(buildReport().version, '0.4.14');
+  assert.equal(buildReport().version, '0.4.15');
+});
+
+
+test('v0.4.15 Today phone polish: version pill, green only on success, micro-text', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(html, /pill-version[^>]*>v0\.4\.15</);
+  assert.match(css, /\.coverage span \{[^}]*color: var\(--muted\)/);
+  assert.match(css, /\.coverage span\.ok \{ color: var\(--shield\); \}/);
+  assert.match(main, /coverage-score'\)\.classList\.toggle\('ok', n > 0\)/);
+  assert.match(css, /\.meta \{[^}]*font-size: 13px/);
+  assert.match(css, /padding-bottom: calc\(84px \+ env\(safe-area-inset-bottom\)\)/);
 });

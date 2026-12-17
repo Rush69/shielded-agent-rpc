@@ -426,3 +426,12 @@ no private keys. Sample addresses/contracts are public read-only.
   (previously failed setup counted, successful setup did not).
   Retry backoff counts as routing wait; zero routing time renders
   '—', never a fake-fast 0.0s.
+
+## Status v0.4.15 (17 Dec 2026) — Today phone polish
+- Version pill in header status strip (was JSON/report only).
+- Coverage "0 of 5" muted; green only when flows verified.
+- Micro-text 12→13px, tabbar 11→12px, bottom padding raised.
+- No routing/CSP/evidence change. Unit 45/45.
+
+## License
+MIT — see LICENSE.

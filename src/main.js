@@ -550,7 +550,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.14', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.15', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -700,6 +700,7 @@ function applyReportSummary(r) {
     ? 'BSC mainnet read-only (56), this session only; recorded testnet evidence is separate.'
     : 'BSC testnet (97), this session only; recorded testnet evidence is separate.';
   $('coverage-score').textContent = `${n} of ${r.coverage.configuredFlows} flows verified live this session`;
+  $('coverage-score').classList.toggle('ok', n > 0);
   $('coverage-sub').textContent = 'Flow count (F1–F5), not the Judge checklist count (IP diff + F1/F2/F5 + CSP bypass).';
   $('report-claim').textContent = r.claim;
   $('count-declared').textContent = r.coverage.declaredFlows;
