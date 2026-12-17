@@ -30,6 +30,16 @@ export function isVerifiedEntry(e, networkId = getNetwork().id) {
   return true;
 }
 
+// Every non-ok terminal flow outcome is a failure for banner/proof
+// purposes — not only 'failed'. An http-500 or invalid-response
+// attempt previously produced no failure banner and no red proof
+// card, so a flow could fail on every endpoint quietly
+// (audit 2026-12-17). Cancelled/not-configured are not failures.
+export function isFailureStatus(status) {
+  return status === 'failed' || status === 'invalid-response'
+    || /^http-\d+$/.test(status || '');
+}
+
 export function proofFromLog(log, networkId = getNetwork().id) {
   const flowEntries = log.filter((e) => e.kind === 'flow');
   // Only declared flows count: an undeclared flowId in the log must
@@ -42,7 +52,7 @@ export function proofFromLog(log, networkId = getNetwork().id) {
     verifiedShieldedFlows: verified.size,
     verifiedFlowIds: [...verified].sort(),
     latest,
-    latestFailed: latest[0]?.status === 'failed',
+    latestFailed: isFailureStatus(latest[0]?.status),
     anyOk: flowEntries.some((e) => e.status === 'ok'),
   };
 }
@@ -77,7 +87,7 @@ export function buildReport(log = getLog()) {
       shieldedRuns: shielded.length,
       shieldedOk: okShielded.length,
       clearnetRuns: clearnet.length,
-      medianShieldedMs: median(okShielded.map((e) => e.latencyMs)),
+      medianShieldedMs: median(okShielded.map((e) => e.routingMs ?? e.latencyMs)),
       medianClearnetMs: median(clearnet.filter((e) => e.status === 'ok').map((e) => e.latencyMs)),
       lastStatus: lastShielded?.status ?? 'not-run',
       lastShieldedMs: lastShielded?.latencyMs ?? null,
@@ -111,7 +121,7 @@ export function buildReport(log = getLog()) {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.4.13',
+    version: '0.4.14',
     verifiedDefinition: 'Verified = at least one successful, response-validated shielded (mixnet) request for that flow in this session (F5: eth_getLogs response only, never its anchor). It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,

@@ -297,7 +297,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   if (flow.notConfigured || !flow.url) {
     const entry = {
       kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'not-configured',
-      latencyMs: 0, at: new Date().toISOString(),
+      latencyMs: 0, setupMs: 0, routingMs: 0, at: new Date().toISOString(),
       detail: 'No LLM endpoint/key bundled in v0. Baseline planner used instead.',
     };
     emit(entry);
@@ -333,8 +333,17 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
   let retried = false;
   for (let i = 0; i < plan.length; i++) {
     const { ep, label: attemptLabel } = plan[i];
+    // Attempt clock starts before retry backoff + tunnel setup:
+    // latencyMs is the total wait for this attempt, setupMs is the
+    // tunnel setup/rebuild component inside it, routingMs is the
+    // rest (backoff + request). Judge latency compares routingMs
+    // so one-time setup is excluded consistently — previously a
+    // successful setup was excluded but a failed setup's whole
+    // duration counted as flow latency (audit 2026-12-17).
+    let started = Date.now();
+    let setupMs = 0;
     if (signal?.aborted) {
-      lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending`, evidence };
+      lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, setupMs: 0, routingMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: cancelled before sending`, evidence };
       emit(lastEntry);
       return { entry: lastEntry, data: null };
     }
@@ -345,7 +354,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       const delay = retryDelayMs(i - 1);
       onStage?.(`Bounded retry in ${(delay / 1000).toFixed(1)}s via fallback ${ep.host}${attemptLabel} · no clearnet fallback`);
       try { await sleep(delay, signal); } catch {
-        lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff`, evidence };
+        lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: Date.now() - started, setupMs: 0, routingMs: Date.now() - started, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry backoff`, evidence };
         emit(lastEntry);
         return { entry: lastEntry, data: null };
       }
@@ -353,7 +362,7 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       onStage?.(`Retrying via fallback ${ep.host}${attemptLabel}`);
       if (plan[i].pauseMs) {
         try { await sleep(plan[i].pauseMs, signal); } catch {
-          lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: 0, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause`, evidence };
+          lastEntry = { kind: 'flow', flowId, route: mode, network: getNetwork().id, status: 'cancelled', latencyMs: Date.now() - started, setupMs: 0, routingMs: Date.now() - started, at: new Date().toISOString(), detail: `${ep.host}${attemptLabel}: aborted during retry pause`, evidence };
           emit(lastEntry);
           return { entry: lastEntry, data: null };
         }
@@ -362,22 +371,28 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
     // Tunnel setup/rebuild is infrastructure (logged X2) and must not
     // eat the per-attempt cap — the cap starts when the request is
     // actually sent. A setup failure still logs as a failed attempt.
-    let started = Date.now();
+    // Its duration is recorded as setupMs either way (success or
+    // failure), never silently inside/outside latencyMs.
     let attemptGeneration = null;
     let response;
     let text;
     try {
       if (mode === 'shielded') {
         onStage?.('Routing through Nym mixnet');
-        const ok = await ensureTunnel(onStage, {
-          rebuild: plan[i].rebuild === true,
-          forGeneration: plan[i].forGeneration ?? null, setup: tunnelSetup, signal,
-        });
+        const setupStarted = Date.now();
+        let ok;
+        try {
+          ok = await ensureTunnel(onStage, {
+            rebuild: plan[i].rebuild === true,
+            forGeneration: plan[i].forGeneration ?? null, setup: tunnelSetup, signal,
+          });
+        } finally {
+          setupMs = Date.now() - setupStarted;
+        }
         if (signal?.aborted) throw new Error('aborted');
         if (!ok) throw new Error('Nym tunnel unavailable — shielded request not sent, no clearnet fallback');
         attemptGeneration = tunnelGeneration;
       }
-      started = Date.now();
       const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 26000 : 10000);
       const timeout = AbortSignal.timeout(capMs);
       const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -415,7 +430,9 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       lastEntry = {
         kind: 'flow', flowId, route: mode, network: getNetwork().id,
         status: signal?.aborted ? 'cancelled' : 'failed',
-        latencyMs: Date.now() - started, at: new Date().toISOString(),
+        latencyMs: Date.now() - started, setupMs,
+        routingMs: Math.max(0, Date.now() - started - setupMs),
+        at: new Date().toISOString(),
         generation: attemptGeneration, evidence,
         detail: `${ep.host}${attemptLabel}: ${msg}${stale ? ` (stale tunnel generation ${attemptGeneration}, current ${tunnelGeneration} — does not degrade current route)` : ''}`,
       };
@@ -436,7 +453,9 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       kind: 'flow', flowId, route: mode, network: getNetwork().id,
       status: !response.ok ? `http-${response.status}` : valid ? 'ok' : 'invalid-response',
       httpStatus: response.status,
-      latencyMs: Date.now() - started, at: new Date().toISOString(),
+      latencyMs: Date.now() - started, setupMs,
+      routingMs: Math.max(0, Date.now() - started - setupMs),
+      at: new Date().toISOString(),
       generation: attemptGeneration, evidence,
       detail: valid || !response.ok
         ? `${ep.host}${attemptLabel}`

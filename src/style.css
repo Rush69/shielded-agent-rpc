@@ -101,12 +101,14 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
   background: var(--surface-raised);
 }
 .wait-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-#wait-elapsed {
+#wait-elapsed, #leak-wait-elapsed {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 15px; font-variant-numeric: tabular-nums;
   color: var(--shield); font-weight: 700;
 }
-#wait-stage { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+#wait-stage, #leak-wait-stage { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+/* Leak Audit wait card sits inside its card, not as its own card. */
+#leak-wait { margin-top: 12px; padding: 12px; border-radius: var(--radius-sm); }
 .flow-checklist { list-style: none; padding: 0; margin: 10px 0; }
 .flow-checklist li { padding: 3px 0; font-size: 14px; color: var(--muted); }
 .flow-checklist li.done { color: var(--text); }
@@ -278,7 +280,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   border-radius: var(--radius-sm);
 }
 .wait-decision .banner-actions { flex-wrap: wrap; }
-#wait-cancel-note { margin: 6px 0 0; }
+#wait-cancel-note, #leak-wait-cancel-note { margin: 6px 0 0; }
 
 /* v0.3.1 Judge rubric checklist + latency table (live + recorded). */
 .judge-headline { font-weight: 700; line-height: 1.5; margin: 0 0 8px; }
@@ -294,11 +296,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 
 /* Cancel must be an easy, unambiguous tap target (phone 21:23). */
 .btn { touch-action: manipulation; }
-#wait-cancel {
+#wait-cancel, #leak-wait-cancel {
   min-height: 48px; min-width: 132px; padding: 12px 20px;
   position: relative; z-index: 2; font-weight: 700;
 }
-#wait-cancel:active { border-color: var(--danger); color: var(--danger); }
+#wait-cancel:active, #leak-wait-cancel:active { border-color: var(--danger); color: var(--danger); }
 
 /* v0.4.2 mobile overflow fix (Rico video 23:45): Threat Model text was
    clipped at the left edge — page wider than viewport. Nothing may force

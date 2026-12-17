@@ -92,9 +92,19 @@ export function judgeChecklist(input) {
   return { source: recorded ? 'recorded' : 'live', verdict, passed, total: items.length, items, latencyRows, headline };
 }
 
-// Total attempt time for a flow run (all logged attempts, failures
-// included) — the honest latency a judge actually waited.
+// Routing attempt time for a flow run: all logged attempts
+// (failures + retry backoff included), excluding one-time tunnel
+// setup/rebuild (entry.setupMs, logged separately as X2) on BOTH
+// success and failure. Previously a successful setup was excluded
+// from flow latency while a failed setup's whole duration counted,
+// so the clearnet-vs-Nym comparison changed definition with the
+// outcome (audit 2026-12-17). Legacy entries without routingMs
+// fall back to latencyMs. Retry backoff between attempts counts
+// as routing wait; a run with zero routing time (cancelled before
+// sending) has no routing latency to claim — null renders as
+// '—', never a fake-fast 0.0s.
 export function entriesLatencyMs(entries) {
   if (!entries?.length) return null;
-  return entries.reduce((a, e) => a + (e.latencyMs || 0), 0);
+  const total = entries.reduce((a, e) => a + (e.routingMs ?? e.latencyMs ?? 0), 0);
+  return total > 0 ? total : null;
 }

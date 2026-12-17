@@ -405,3 +405,24 @@ no private keys. Sample addresses/contracts are public read-only.
 - Judge latency overhead is signed honestly when clearnet is slower.
 - Failure-banner retry is inert mid-run; tunnel setup timer is cleared
   on settle; F5 log validation requires hex block numbers and addresses.
+
+## Status v0.4.14 (17 Dec 2026) — remaining small audit fixes
+- Leak Audit has the same wait card as Console runs: stage, elapsed,
+  12s reassurance, 25s keep-waiting/recorded decision, and Cancel
+  wired to an abort signal for both clearnet and shielded echoes.
+  A cancelled Leak Audit claims no source-IP proof.
+- Failure banner + red proof card now cover http-* and
+  invalid-response outcomes, not only 'failed' — a flow failing on
+  every endpoint with HTTP errors no longer fails quietly.
+  Intermediate fallback failures clear when a later attempt succeeds.
+- Report detail stays live mid-run: flow-card grid/trace/JSON,
+  enforcement + full JSON, reliability history and recorded
+  live-state update in place on every log entry, preserving
+  expanded sections instead of going stale until tab switch.
+- Judge latency is definition-consistent: flow entries carry
+  latencyMs (total wait), setupMs (tunnel setup/rebuild) and
+  routingMs (backoff + request). Judge/report latency compares
+  routingMs, excluding one-time setup on success AND failure
+  (previously failed setup counted, successful setup did not).
+  Retry backoff counts as routing wait; zero routing time renders
+  '—', never a fake-fast 0.0s.

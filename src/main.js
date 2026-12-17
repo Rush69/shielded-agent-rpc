@@ -1,8 +1,8 @@
 import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS, getNetwork, setNetwork } from './flows.js';
-import { reliabilityStats, recordDeviceRun } from './reliability.js';
+import { recordDeviceRun } from './reliability.js';
 import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
-import { buildReport, downloadReport, proofFromLog } from './report.js';
+import { buildReport, downloadReport, proofFromLog, isFailureStatus } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 import { judgeChecklist, entriesLatencyMs } from './judge.js';
 import {
@@ -29,8 +29,10 @@ try { runtimeCached = localStorage.getItem('shielded-runtime-cached') === '1'; }
 function markRuntimeCached() {
   runtimeCached = true;
   try { localStorage.setItem('shielded-runtime-cached', '1'); } catch { /* ignore */ }
-  const note = $('wait-cancel-note');
-  if (note) note.textContent = cancelCopy(true);
+  for (const id of ['wait-cancel-note', 'leak-wait-cancel-note']) {
+    const note = $(id);
+    if (note) note.textContent = cancelCopy(true);
+  }
 }
 
 // Tabs (hash deep-linkable: #console #leak #report #threat)
@@ -123,7 +125,7 @@ function renderLog() {
   const shown = logExpanded ? entries : entries.slice(0, 5);
   $('flow-log').innerHTML = shown.length ? shown.map((e) => {
     const cls = e.status === 'ok' || e.status === 'ready' || e.status === 'blocked' ? 'ok'
-      : e.status === 'failed' || e.status === 'not-blocked' ? 'bad' : '';
+      : isFailureStatus(e.status) || e.status === 'not-blocked' ? 'bad' : '';
     const label = e.flowId ? plainLabel(e.flowId) : (e.kind === 'infrastructure' ? 'Nym connection' : e.kind);
     return `<li><span class="${cls}">${escapeHtml(label)} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span> · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`;
   }).join('') : '<li class="empty">No flows yet. Nothing has left this page.</li>';
@@ -135,7 +137,11 @@ $('log-toggle').addEventListener('click', () => { logExpanded = !logExpanded; re
 
 function renderFailure(entry) {
   const banner = $('failure-banner');
-  if (entry.status === 'failed') {
+  // http-*/invalid-response are failures too: a flow failing on
+  // every endpoint with HTTP errors previously showed no banner
+  // (audit 2026-12-17). Intermediate fallback failures clear when
+  // a later attempt of the same flow succeeds (below).
+  if (isFailureStatus(entry.status)) {
     bannerFlow = entry.flowId;
     const attempt = /\(attempt (\d+)\/(\d+)\)/.exec(entry.detail || '');
     const retryNote = attempt && Number(attempt[1]) < Number(attempt[2])
@@ -143,7 +149,7 @@ function renderFailure(entry) {
       : attempt
         ? 'All declared fallback endpoints failed this run. No clearnet fallback was used. Retry the shielded request — recovery is single-flight and bounded.'
         : 'See the flow log and Routing Report for the full evidence.';
-    banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId ? plainLabel(entry.flowId) : 'Nym connection')} failed</strong>
+    banner.innerHTML = `<strong>⚠ ${escapeHtml(entry.flowId ? plainLabel(entry.flowId) : 'Nym connection')} failed${entry.status !== 'failed' ? ` (${escapeHtml(entry.status)})` : ''}</strong>
       · ${(entry.latencyMs / 1000).toFixed(1)}s<br>
       ${escapeHtml(failureVerdict(entry))}<br>
       <span class="mono">${escapeHtml(entry.detail || '')}</span><br>${retryNote}
@@ -198,7 +204,7 @@ function renderProof() {
       <p class="proof-head">${escapeHtml(verdict)}</p>
       <p class="meta">Flow count: ${n} of ${FLOWS.length} declared flows (F1–F5) verified live this session. The Judge demo checklist is a different count — its 5 items are IP diff (F4) + F1/F2/F5 + CSP bypass (no F3) — so the two x/5 numbers can differ. Recorded past runs are separate, in the Report tab.</p>
       <ul class="proof-latest">${proof.latest.map((e) => `
-        <li><span class="${e.status === 'ok' ? 'ok' : e.status === 'failed' ? 'bad' : ''}">${escapeHtml(plainLabel(e.flowId))} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
+        <li><span class="${e.status === 'ok' ? 'ok' : isFailureStatus(e.status) ? 'bad' : ''}">${escapeHtml(plainLabel(e.flowId))} · ${escapeHtml(e.route)} · ${escapeHtml(e.status)}</span>
         · ${(e.latencyMs / 1000).toFixed(1)}s · ${escapeHtml(e.detail || '')}</li>`).join('')}
       </ul>
       <p class="meta">Same evidence as the Flow log and Routing Report. Verified = a successful mixnet request this session; it does not prove every possible request is leak-free.</p>`;
@@ -313,15 +319,91 @@ function endWait() {
   $('wait-decision').classList.add('hidden');
   abort = null;
 }
-$('wait-cancel').addEventListener('click', () => {
+function requestCancel(cancelBtn, stageEl) {
   if (!abort || abort.signal.aborted) return;
   // Immediate visible feedback: the tap registered and the wait
   // stops now, even if tunnel setup continues in the background.
-  const cancelBtn = $('wait-cancel');
   cancelBtn.disabled = true;
   cancelBtn.textContent = 'Cancelling…';
-  $('wait-stage').textContent = 'Cancelling — stopping the wait now. Nothing will be sent directly as a fallback.';
+  stageEl.textContent = 'Cancelling — stopping the wait now. Nothing will be sent directly as a fallback.';
   abort.abort();
+}
+$('wait-cancel').addEventListener('click', () => requestCancel($('wait-cancel'), $('wait-stage')));
+
+// Leak Audit wait card: same stage/elapsed/reassurance/decision/
+// cancel contract as Console runs (audit 2026-12-17 — Leak Audit
+// previously ran with no abort signal, so a thin-Nym shielded echo
+// could not be stopped). Shares the single abort/waitTimer: only
+// one run is ever active (setBusy), so banner/recorded guards that
+// check `abort` now cover Leak Audit too.
+function startLeakWait() {
+  const cancelBtn = $('leak-wait-cancel');
+  cancelBtn.disabled = false;
+  cancelBtn.textContent = 'Cancel';
+  $('leak-wait').classList.remove('hidden');
+  $('leak-wait-reassure').classList.add('hidden');
+  $('leak-wait-decision').classList.add('hidden');
+  $('leak-wait-decision-copy').textContent = DECISION_COPY;
+  $('leak-wait-cancel-note').textContent = cancelCopy(runtimeCached);
+  decisionAck = false;
+  const started = Date.now();
+  clearInterval(waitTimer);
+  waitTimer = setInterval(() => {
+    const elapsed = Date.now() - started;
+    $('leak-wait-elapsed').textContent = `${(elapsed / 1000).toFixed(1)}s`;
+    const checkpoint = waitCheckpoint(elapsed);
+    if (checkpoint !== 'none' && !decisionAck) {
+      const reassure = $('leak-wait-reassure');
+      reassure.textContent = REASSURANCE_COPY;
+      reassure.classList.remove('hidden');
+    }
+    if (checkpoint === 'decision' && !decisionAck) {
+      $('leak-wait-decision').classList.remove('hidden');
+    }
+  }, 100);
+  abort = new AbortController();
+  return abort.signal;
+}
+function leakStage(text) {
+  const plain = plainStage(text);
+  $('leak-wait-stage').textContent = plain;
+  if (/^Step [23] of 3/.test(plain)) markRuntimeCached();
+}
+function endLeakWait() {
+  clearInterval(waitTimer);
+  const cancelBtn = $('leak-wait-cancel');
+  cancelBtn.disabled = false;
+  cancelBtn.textContent = 'Cancel';
+  $('leak-wait').classList.add('hidden');
+  $('leak-wait-reassure').classList.add('hidden');
+  $('leak-wait-decision').classList.add('hidden');
+  abort = null;
+}
+$('leak-wait-cancel').addEventListener('click', () => requestCancel($('leak-wait-cancel'), $('leak-wait-stage')));
+$('leak-wait-keep').addEventListener('click', () => {
+  decisionAck = true;
+  $('leak-wait-decision').classList.add('hidden');
+  const reassure = $('leak-wait-reassure');
+  reassure.textContent = 'Keeping waiting for the live proof. '
+    + 'If the Nym network stays thin, the failure will be shown '
+    + 'honestly — nothing is sent directly as a fallback.';
+  reassure.classList.remove('hidden');
+});
+$('leak-wait-recorded').addEventListener('click', () => {
+  // Recorded proof while the live Leak Audit continues: switch
+  // tabs WITHOUT cancelling, same as the Console wait card.
+  decisionAck = true;
+  $('leak-wait-decision').classList.add('hidden');
+  const reassure = $('leak-wait-reassure');
+  reassure.textContent = 'Live run continues in the background — '
+    + 'come back to Leak Audit for its verdict. Recorded proof is '
+    + 'labelled, not live.';
+  reassure.classList.remove('hidden');
+  activateTab('report');
+  history.replaceState(null, '', '#report');
+  const rec = $('recorded-details');
+  if (rec) rec.open = true;
+  $('recorded-evidence').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
 async function runTask(task) {
@@ -387,7 +469,7 @@ function renderJudgeChecklist(check, networkStamp = null) {
       — ${escapeHtml(i.detail)}</li>`).join('')}
     </ul>
     <table class="latency-table">
-      <caption>Latency — clearnet baseline vs Nym (total attempt time)</caption>
+      <caption>Latency — clearnet baseline vs Nym (routing attempt time; one-time tunnel setup excluded, logged separately)</caption>
       <thead><tr><th>Flow</th><th>Clearnet</th><th>Nym</th><th>Privacy cost</th></tr></thead>
       <tbody>${check.latencyRows.map((r) => `<tr>
         <td>${escapeHtml(r.label)} (${r.id})</td><td>${r.clearnet}</td>
@@ -468,7 +550,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.13', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.14', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -480,21 +562,29 @@ $('judge-demo').addEventListener('click', async () => {
   }
 });
 
-// Leak Audit
+// Leak Audit: clearnet baseline then shielded, both cancellable
+// via the leak wait card above. Cancel stops the wait immediately;
+// a cancelled run claims no source-IP proof either way.
 $('leak-run').addEventListener('click', async () => {
   setBusy(true);
+  const signal = startLeakWait();
   const verdict = $('leak-verdict');
   verdict.className = 'verdict muted';
   verdict.textContent = 'Running clearnet baseline, then shielded…';
   try {
-    const clear = await runFlow('F4', { mode: 'clearnet' });
-    $('leak-clearnet-ip').textContent = clear.ip || '✗ Failed';
-    const shielded = await runFlow('F4', {
-      mode: 'shielded',
-      onStage: (s) => { verdict.textContent = s; },
-    });
-    $('leak-shielded-ip').textContent = shielded.ip || '✗ Failed';
-    if (clear.ip && shielded.ip) {
+    leakStage('Baseline step · Checking the IP providers see WITHOUT Nym (labelled clearnet).');
+    const clear = await runFlow('F4', { mode: 'clearnet', signal, onStage: leakStage });
+    $('leak-clearnet-ip').textContent = clear.ip || (signal.aborted ? '✗ Cancelled' : '✗ Failed');
+    let shielded = { ip: null, entries: [] };
+    if (!signal.aborted) {
+      leakStage('Step 3 of 3 · IP comparison (F4) through Nym…');
+      shielded = await runFlow('F4', { mode: 'shielded', signal, onStage: leakStage });
+      $('leak-shielded-ip').textContent = shielded.ip || (signal.aborted ? '✗ Cancelled' : '✗ Failed');
+    }
+    if (signal.aborted) {
+      verdict.className = 'verdict muted';
+      verdict.textContent = `Leak Audit cancelled — no source-IP proof claimed from this run. ${cancelCopy(runtimeCached)}`;
+    } else if (clear.ip && shielded.ip) {
       const differs = clear.ip !== shielded.ip;
       verdict.className = `verdict ${differs ? 'ok' : 'bad'}`;
       verdict.textContent = differs
@@ -505,7 +595,9 @@ $('leak-run').addEventListener('click', async () => {
       verdict.textContent = `✗ ${!shielded.ip ? 'Shielded' : 'Clearnet'} IP echo failed — no source-IP proof this run. Failure is in the banner/log, not hidden. Retry: echo reliability depends on the mixnet exit.`;
     }
   } finally {
+    endLeakWait();
     setBusy(false);
+    renderProof();
   }
 });
 
@@ -539,7 +631,7 @@ function renderRecorded() {
     </ul>
     <p class="muted small"><strong>Recorded scope:</strong> BSC testnet (97) only — not mainnet evidence.</p>
     ${renderJudgeChecklist(judgeChecklist(r.judge), 'BSC testnet · chain 97 (recorded)')}
-    <p class="muted small"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
+    <p class="muted small" id="recorded-live-state"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
     <p class="muted small"><strong>Bypass check:</strong> ${escapeHtml(r.bypass.detail)}</p>
     <div class="row">
@@ -548,14 +640,50 @@ function renderRecorded() {
     </div>
     </details>`;
   $('recorded-live-retry').addEventListener('click', () => {
-    // Leak Audit runs without an abort controller; primary-send
-    // disabled is the busy signal there too. Never double-run.
+    // Any active run (incl. Leak Audit) sets abort; primary-send
+    // disabled is the busy signal for bypass/lockdown. Never double-run.
     if (abort || $('primary-send').disabled) return;
     armFreshGateway();
     document.querySelector('[data-tab="console"]').click();
     $('primary-send').click();
   });
   $('recorded-bypass').addEventListener('click', () => $('bypass-run').click());
+}
+
+// Flow-card detail fields, shared by renderReport (initial HTML)
+// and applyReportSummary (in-place live update on every log entry,
+// preserving expanded <details>). Detail previously went stale
+// when Report was opened mid-run: trace/JSON/reliability/recorded
+// live-state/enforcement only refreshed on tab switch
+// (audit 2026-12-17).
+function flowDetailFields(f) {
+  const obs = f.lastObserved;
+  const routingMs = obs ? (obs.routingMs ?? obs.latencyMs) : null;
+  return {
+    route: obs ? obs.route : `${f.declaredRoute} (declared)`,
+    endpoint: obs?.detail || f.host,
+    result: obs ? obs.status : 'not run',
+    latency: obs
+      ? `${secs(routingMs)} routing${obs.setupMs ? ` + ${secs(obs.setupMs)} tunnel setup` : ''}${f.medianShieldedMs != null ? ` · mixnet median ${secs(f.medianShieldedMs)}` : ''}`
+      : '—',
+    timestamp: fmtTime(obs?.at),
+    trace: f.observations.length
+      ? f.observations.map((e) => `${fmtTime(e.at)} · ${e.route} · ${e.status} · ${secs(e.latencyMs)} total${e.setupMs ? ` (incl. setup ${secs(e.setupMs)})` : ''} · ${e.detail || ''}`).join('\n')
+      : 'No runs this session.',
+    median: `Clearnet median: ${secs(f.medianClearnetMs)} · Shielded runs: ${f.shieldedOk}/${f.shieldedRuns} ok · Clearnet runs: ${f.clearnetRuns}`,
+    json: JSON.stringify({ ...f, observations: undefined }, null, 2),
+  };
+}
+function reliabilityMeta(rel) {
+  return `${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs`;
+}
+function reliabilityDetailHtml(rel) {
+  return `<p class="muted small">${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
+    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${escapeHtml(x.passed)}/${escapeHtml(x.total)} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>`;
+}
+function enforcementBypassHtml(r) {
+  return `Bypass check: <strong>${escapeHtml(r.bypassCheck.status)}</strong>${r.bypassCheck.detail ? ` — ${escapeHtml(r.bypassCheck.detail)}` : ''}
+      Detected direct attempts: ${r.bypassCheck.detectedAttempts}.`;
 }
 
 // Every Report number in one place, all from the single buildReport()
@@ -590,8 +718,38 @@ function applyReportSummary(r) {
     const metaEl = document.querySelector(`[data-flow-meta="${f.id}"]`);
     if (metaEl) {
       const obs = f.lastObserved;
-      metaEl.textContent = `${obs ? `${obs.route} · ${secs(obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail`;
+      metaEl.textContent = `${obs ? `${obs.route} · ${secs(obs.routingMs ?? obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail`;
     }
+    // Detail grid/trace/JSON in place: an expanded card opened
+    // mid-run stays expanded and current, never stale.
+    const fields = flowDetailFields(f);
+    for (const [key, value] of Object.entries(fields)) {
+      const el = document.querySelector(`[data-flow-detail-${key}="${f.id}"]`);
+      if (el) el.textContent = value;
+    }
+  }
+  // Enforcement + full JSON, reliability, recorded live-state:
+  // same in-place live update, collapsed sections stay as the
+  // user left them.
+  const enfMeta = $('enforcement-meta');
+  if (enfMeta) enfMeta.textContent = `bypass: ${r.bypassCheck.status}`;
+  const enfText = $('enforcement-bypass-text');
+  if (enfText) enfText.innerHTML = enforcementBypassHtml(r);
+  const enfJson = $('enforcement-json');
+  if (enfJson) enfJson.textContent = JSON.stringify(r, null, 2);
+  const relMeta = $('reliability-meta');
+  if (relMeta) relMeta.textContent = reliabilityMeta(r.reliability);
+  const relDetail = $('reliability-detail');
+  if (relDetail) relDetail.innerHTML = reliabilityDetailHtml(r.reliability);
+  const liveStateEl = $('recorded-live-state');
+  if (liveStateEl) {
+    liveStateEl.innerHTML = `<strong>Current live state (separate):</strong> tunnel ${escapeHtml(getTunnelState())}. `
+      + 'If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.';
+  }
+  const retryBtn = $('recorded-live-retry');
+  if (retryBtn) {
+    retryBtn.disabled = !!abort;
+    retryBtn.textContent = abort ? 'Live run in progress…' : 'Live retry — fresh gateway (shielded F1+F2)';
   }
 }
 
@@ -603,42 +761,36 @@ function renderReport() {
   const r = buildReport();
   applyReportSummary(r);
   renderRecorded();
-  const rel = reliabilityStats();
   $('reliability-panel').innerHTML = `
     <details class="report-section">
-    <summary>Reliability history <span class="meta">${rel.pass} PASS / ${rel.partial} PARTIAL / ${rel.failed} FAILED of ${rel.totalRuns} runs</span></summary>
-    <p class="muted small">${rel.passRate != null ? Math.round(rel.passRate * 100) : '—'}% PASS${rel.medianTunnelSetupMs != null ? ` · median tunnel setup ${(rel.medianTunnelSetupMs / 1000).toFixed(1)}s (this device)` : ''}. ${escapeHtml(rel.note)}</p>
-    <ul class="recorded-list">${rel.runs.map((x) => `<li><strong>${escapeHtml(x.verdict)} ${escapeHtml(x.passed)}/${escapeHtml(x.total)} checklist</strong> · ${escapeHtml(x.at)} · ${escapeHtml(x.build)} · ${escapeHtml(x.network)} · ${escapeHtml(x.source)}</li>`).join('')}</ul>
+    <summary>Reliability history <span class="meta" id="reliability-meta">${escapeHtml(reliabilityMeta(r.reliability))}</span></summary>
+    <div id="reliability-detail">${reliabilityDetailHtml(r.reliability)}</div>
     </details>`;
   const cards = r.flows.map((f) => {
     const st = flowStatus(f);
     const obs = f.lastObserved;
-    const trace = f.observations.length
-      ? f.observations.map((e) => `${fmtTime(e.at)} · ${e.route} · ${e.status} · ${secs(e.latencyMs)} · ${e.detail || ''}`).join('\n')
-      : 'No runs this session.';
+    const d = flowDetailFields(f);
     return `<article class="flow-card">
       <details class="flow-details">
       <summary class="flow-summary">
         <span class="flow-summary-main"><strong>${escapeHtml(f.plain || f.name)}</strong> <span class="meta">${f.id}</span></span>
         <span class="flow-status ${st.cls}" data-flow-status="${f.id}">${st.label}</span>
-        <span class="meta" data-flow-meta="${f.id}">${obs ? `${escapeHtml(obs.route)} · ${secs(obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail</span>
+        <span class="meta" data-flow-meta="${f.id}">${obs ? `${escapeHtml(obs.route)} · ${secs(obs.routingMs ?? obs.latencyMs)} · ${fmtTime(obs.at)}` : 'Not run this session'} · tap for detail</span>
       </summary>
       <h3>${escapeHtml(f.plain || f.name)} <span class="meta">(${f.id} · ${escapeHtml(f.name)})</span></h3>
       <dl class="flow-grid">
-        <div><dt>Route</dt><dd>${obs ? escapeHtml(obs.route) : `${f.declaredRoute} (declared)`}</dd></div>
-        <div><dt>Endpoint</dt><dd class="mono">${escapeHtml(obs?.detail || f.host)}</dd></div>
-        <div><dt>Observed result</dt><dd>${obs ? escapeHtml(obs.status) : 'not run'}</dd></div>
-        <div><dt>Latency</dt><dd>${obs ? secs(obs.latencyMs) : '—'}${f.medianShieldedMs != null ? ` · mixnet median ${secs(f.medianShieldedMs)}` : ''}</dd></div>
-        <div><dt>Timestamp</dt><dd>${fmtTime(obs?.at)}</dd></div>
+        <div><dt>Route</dt><dd data-flow-detail-route="${f.id}">${escapeHtml(d.route)}</dd></div>
+        <div><dt>Endpoint</dt><dd class="mono" data-flow-detail-endpoint="${f.id}">${escapeHtml(d.endpoint)}</dd></div>
+        <div><dt>Observed result</dt><dd data-flow-detail-result="${f.id}">${escapeHtml(d.result)}</dd></div>
+        <div><dt>Latency</dt><dd data-flow-detail-latency="${f.id}">${escapeHtml(d.latency)}</dd></div>
+        <div><dt>Timestamp</dt><dd data-flow-detail-timestamp="${f.id}">${escapeHtml(d.timestamp)}</dd></div>
       </dl>
       <details>
         <summary>Trace + JSON</summary>
-        <pre class="trace">${escapeHtml(trace)}</pre>
-        <p class="flow-meta">Clearnet median: ${secs(f.medianClearnetMs)}
-          · Shielded runs: ${f.shieldedOk}/${f.shieldedRuns} ok
-          · Clearnet runs: ${f.clearnetRuns}</p>
+        <pre class="trace" data-flow-detail-trace="${f.id}">${escapeHtml(d.trace)}</pre>
+        <p class="flow-meta" data-flow-detail-median="${f.id}">${escapeHtml(d.median)}</p>
         <p class="flow-meta">${escapeHtml(f.purpose)}</p>
-        <pre class="trace">${escapeHtml(JSON.stringify({ ...f, observations: undefined }, null, 2))}</pre>
+        <pre class="trace" data-flow-detail-json="${f.id}">${escapeHtml(d.json)}</pre>
       </details>
       </details>
     </article>`;
@@ -647,12 +799,14 @@ function renderReport() {
     <p class="section-label">Flows — tap one for detail</p>
     <div class="flow-cards">${cards}</div>
     <details class="report-section">
-      <summary>Enforcement checks + full JSON <span class="meta">bypass: ${escapeHtml(r.bypassCheck.status)}</span></summary>
-      <p class="muted small">Bypass check: <strong>${r.bypassCheck.status}</strong>${r.bypassCheck.detail ? ` — ${escapeHtml(r.bypassCheck.detail)}` : ''}
-      Detected direct attempts: ${r.bypassCheck.detectedAttempts}.</p>
+      <summary>Enforcement checks + full JSON <span class="meta" id="enforcement-meta">bypass: ${escapeHtml(r.bypassCheck.status)}</span></summary>
+      <p class="muted small" id="enforcement-bypass-text">${enforcementBypassHtml(r)}</p>
       <p class="muted small">Exceptions declared: ${r.exceptions.map((e) => `${e.id} ${e.name} (${e.route})`).join('; ')}.</p>
-      <pre class="trace">${escapeHtml(JSON.stringify(r, null, 2))}</pre>
+      <pre class="trace" id="enforcement-json">${escapeHtml(JSON.stringify(r, null, 2))}</pre>
     </details>`;
+  // Sections above were just (re)built; re-apply so every detail
+  // element carries this same report, then onLog keeps them live.
+  applyReportSummary(r);
 }
 $('report-run').addEventListener('click', async () => {
   setBusy(true);

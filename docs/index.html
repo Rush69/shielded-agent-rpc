@@ -60,8 +60,8 @@
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-BnswJA5u.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-C0TcXSLd.css">
+  <script type="module" crossorigin src="./assets/index-C6L8Xm9G.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bsse7BhK.css">
 </head>
 <body>
 <header class="topbar">
@@ -158,6 +158,28 @@
       <p class="muted">Same request, two paths. Clearnet is opt-in and labelled —
       it exists so you can see exactly what providers learn without Nym.</p>
       <button id="leak-run" class="btn btn-primary">Run comparison (IP echo)</button>
+      <!-- Leak Audit gets the same legible wait + cancel as Console
+           runs (audit 2026-12-17): stage, elapsed, reassurance,
+           decision checkpoint, cancel. Previously it ran with no
+           abort signal and no way to stop a thin-Nym wait. -->
+      <div id="leak-wait" class="wait hidden" aria-live="polite">
+        <div class="wait-head">
+          <strong>IP comparison in progress</strong>
+          <span id="leak-wait-elapsed">0.0s</span>
+        </div>
+        <p id="leak-wait-stage">Starting…</p>
+        <p id="leak-wait-reassure" class="wait-reassure hidden" role="status"></p>
+        <div id="leak-wait-decision" class="wait-decision hidden">
+          <strong>Taking longer than usual — your call.</strong>
+          <p id="leak-wait-decision-copy" class="meta"></p>
+          <div class="row banner-actions">
+            <button id="leak-wait-keep" class="btn btn-primary">Keep waiting (live proof)</button>
+            <button id="leak-wait-recorded" class="btn">View recorded proof — live keeps running</button>
+          </div>
+        </div>
+        <button type="button" id="leak-wait-cancel" class="btn btn-ghost">Cancel</button>
+        <p id="leak-wait-cancel-note" class="meta"></p>
+      </div>
       <div class="compare">
         <div class="compare-col leak">
           <h3>Clearnet</h3>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FLOWS, EXCEPTIONS, isDeclaredUrl, extractIp } from '../src/flows.js';
 import { shieldedRequest, getLog, withAttemptCap, installLeakGuard } from '../src/gateway.js';
 import { createHash } from 'node:crypto';
-import { buildReport, proofFromLog } from '../src/report.js';
+import { buildReport, proofFromLog, isFailureStatus } from '../src/report.js';
 import { judgeChecklist, entriesLatencyMs } from '../src/judge.js';
 import { RECORDED_EVIDENCE, canonicalRecordedJson } from '../src/recorded.js';
 
@@ -689,7 +689,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.13');
+  assert.equal(buildReport().version, '0.4.14');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -742,7 +742,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   // Detail blocks render as collapsed <details>, summaries carry labels.
   assert.match(main, /<details class="report-section recorded-section" id="recorded-details">/);
   assert.match(main, /Recorded evidence — not live/);
-  assert.match(main, /Reliability history <span class="meta">/);
+  assert.match(main, /Reliability history <span class="meta" id="reliability-meta">/);
   assert.match(main, /Enforcement checks \+ full JSON/);
   assert.match(main, /Flows — tap one for detail/);
   assert.doesNotMatch(main, /class="recorded-box" id="reliability-panel"/);
@@ -754,7 +754,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.13');
+  assert.equal(buildReport().version, '0.4.14');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -790,7 +790,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.13');
+  assert.equal(buildReport().version, '0.4.14');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -818,5 +818,97 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.13');
+  assert.equal(buildReport().version, '0.4.14');
+});
+
+test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
+  // Banner/proof failure statuses: http-*/invalid-response count,
+  // cancelled/not-configured do not.
+  for (const st of ['failed', 'http-500', 'http-404', 'invalid-response']) {
+    assert.equal(isFailureStatus(st), true, st);
+  }
+  for (const st of ['ok', 'cancelled', 'not-configured', 'not-blocked', 'ready', undefined]) {
+    assert.equal(isFailureStatus(st), false, String(st));
+  }
+  const httpFail = proofFromLog([
+    { kind: 'flow', flowId: 'F2', route: 'shielded', status: 'http-500', latencyMs: 900, at: '2026-12-17T03:00:00Z' },
+  ]);
+  assert.equal(httpFail.latestFailed, true);
+  const invalid = proofFromLog([
+    { kind: 'flow', flowId: 'F4', route: 'shielded', status: 'invalid-response', latencyMs: 900, at: '2026-12-17T03:00:00Z' },
+  ]);
+  assert.equal(invalid.latestFailed, true);
+  const cancelled = proofFromLog([
+    { kind: 'flow', flowId: 'F4', route: 'shielded', status: 'cancelled', latencyMs: 900, at: '2026-12-17T03:00:00Z' },
+  ]);
+  assert.equal(cancelled.latestFailed, false);
+
+  // Judge latency: routingMs (setup excluded) on success AND
+  // failure; setup-only failure has no routing latency to claim.
+  assert.equal(entriesLatencyMs([
+    { latencyMs: 18000, setupMs: 17000, routingMs: 1000 },
+    { latencyMs: 500, setupMs: 0, routingMs: 500 },
+  ]), 1500);
+  assert.equal(entriesLatencyMs([{ latencyMs: 60000, setupMs: 60000, routingMs: 0 }]), null);
+  assert.equal(entriesLatencyMs([{ latencyMs: 0, setupMs: 0, routingMs: 0 }]), null);
+
+  // Gateway entries carry the components: slow successful setup is
+  // setupMs, request time is routingMs, latencyMs is the total.
+  armFreshGateway();
+  const slowSetup = async () => {
+    await new Promise((r) => setTimeout(r, 120));
+    return {
+      mixFetch: async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        return { ok: true, status: 200, text: async () => JSON.stringify({ result: '0x1' }) };
+      },
+      disconnectMixTunnel: async () => {},
+    };
+  };
+  const okRun = await shieldedRequest('F1', { tunnelSetup: slowSetup });
+  assert.equal(okRun.entry.status, 'ok');
+  assert.ok(okRun.entry.setupMs >= 100, `setupMs ${okRun.entry.setupMs}`);
+  assert.ok(okRun.entry.routingMs >= 20, `routingMs ${okRun.entry.routingMs}`);
+  assert.ok(okRun.entry.latencyMs >= okRun.entry.setupMs + 20);
+  assert.equal(entriesLatencyMs([okRun.entry]), okRun.entry.routingMs);
+
+  // Failed setup: duration lands in setupMs, not routing latency.
+  armFreshGateway();
+  const failingSetup = async () => { throw new Error('topology unavailable'); };
+  const failRun = await shieldedRequest('F1', { tunnelSetup: failingSetup });
+  assert.equal(failRun.entry.status, 'failed');
+  assert.ok(failRun.entry.setupMs >= 400, `setupMs ${failRun.entry.setupMs} (two bounded attempts)`);
+  // Last attempt's routingMs is its retry backoff (~2s): backoff is
+  // routing wait, setup is not. Components sum to the total.
+  assert.ok(failRun.entry.routingMs > 1500, `routingMs ${failRun.entry.routingMs} (retry backoff)`);
+  assert.ok(Math.abs(failRun.entry.setupMs + failRun.entry.routingMs - failRun.entry.latencyMs) <= 2);
+
+  // Leak Audit wait/cancel + live Report detail wiring (DOM code,
+  // asserted as shipped strings like the other UI regressions).
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  for (const id of ['leak-wait', 'leak-wait-elapsed', 'leak-wait-stage',
+    'leak-wait-reassure', 'leak-wait-decision', 'leak-wait-keep',
+    'leak-wait-recorded', 'leak-wait-cancel', 'leak-wait-cancel-note']) {
+    assert.match(html, new RegExp(`id="${id}"`), id);
+  }
+  assert.match(main, /function startLeakWait\(\)/);
+  assert.match(main, /runFlow\('F4', \{ mode: 'clearnet', signal, onStage: leakStage \}\)/);
+  assert.match(main, /runFlow\('F4', \{ mode: 'shielded', signal, onStage: leakStage \}\)/);
+  assert.match(main, /leak-wait-cancel'\)\.addEventListener\('click', \(\) => requestCancel/);
+  assert.match(main, /Leak Audit cancelled — no source-IP proof claimed/);
+  assert.match(css, /#leak-wait-cancel \{/);
+  // Banner covers every failure status, titled with the status.
+  assert.match(main, /if \(isFailureStatus\(entry\.status\)\) \{/);
+  // Report detail updates in place on every log entry.
+  assert.match(main, /data-flow-detail-trace=/);
+  assert.match(main, /data-flow-detail-json=/);
+  assert.match(main, /id="enforcement-json"/);
+  assert.match(main, /id="reliability-detail"/);
+  assert.match(main, /id="recorded-live-state"/);
+  assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
+  // Judge caption states the routing-latency definition.
+  assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
+  assert.equal(buildReport().version, '0.4.14');
 });
