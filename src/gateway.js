@@ -720,3 +720,28 @@ export async function bypassTest(signal = null, probeUrl = 'https://example.com/
 export function declaredHostProbe(signal = null) {
   return bypassTest(signal, 'https://bsc-testnet-rpc.publicnode.com/', 'declared-host-probe');
 }
+
+// Mandatory lockdown bypass proof (GPT/Today/Gemini review
+// 2026-12-18): bypass PASS is no longer the unapproved-host probe
+// alone. Lockdown is applied first (declared provider hosts
+// removed from connect-src), then BOTH probes must be blocked by
+// a CSP securitypolicyviolation: direct fetch to a declared
+// provider host AND to an unapproved host. Either probe succeeding
+// or failing without a violation event = not proven. Clearnet
+// baseline afterwards needs a reload — disclosed in UI copy.
+// Worker/wss blind spot is unchanged and still disclosed: this
+// proves https connect-src enforcement, not worker traffic.
+export async function lockdownBypassProof(signal = null) {
+  applyClearnetLockdown();
+  const declared = await declaredHostProbe(signal);
+  const unapproved = signal?.aborted ? { status: 'cancelled' } : await bypassTest(signal);
+  const blocked = declared.status === 'blocked' && unapproved.status === 'blocked';
+  const status = blocked ? 'blocked'
+    : (declared.status === 'not-blocked' || unapproved.status === 'not-blocked') ? 'not-blocked'
+    : signal?.aborted ? 'cancelled' : 'failed-unproven';
+  const detail = blocked
+    ? 'Lockdown applied, then direct fetch to a declared provider host AND to an unapproved host were both blocked by CSP (securitypolicyviolation). Clearnet baseline now needs a reload; shielded flows continue via Nym. Worker/wss traffic remains outside this proof (disclosed).'
+    : `Lockdown bypass proof NOT proven: declared-host probe=${declared.status}, unapproved-host probe=${unapproved.status}. PASS requires both blocked by CSP violation events.`;
+  emit({ kind: 'enforcement', flowId: null, route: 'clearnet', status: `lockdown-proof-${status}`, latencyMs: 0, at: new Date().toISOString(), detail });
+  return { status, detail, declared, unapproved };
+}

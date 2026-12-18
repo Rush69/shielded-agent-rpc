@@ -139,7 +139,21 @@ export function buildReport(log = getLog()) {
   });
   const configured = flows.filter((f) => !f.notConfigured);
   const covered = configured.filter((f) => proof.verifiedFlowIds.includes(f.id));
-  const bypass = log.filter((e) => e.kind === 'bypass-test').at(-1) || null;
+  // Bypass PASS requires the mandatory lockdown proof: lockdown
+  // applied + declared-host probe blocked + unapproved-host probe
+  // blocked (review 2026-12-18). Unapproved-only block (pre-v0.4.20
+  // behaviour / legacy log) is reported as not proven.
+  const bypassRaw = log.filter((e) => e.kind === 'bypass-test').at(-1) || null;
+  const declaredProbe = log.filter((e) => e.kind === 'declared-host-probe').at(-1) || null;
+  const lockdownEntry = log.filter((e) => e.kind === 'enforcement' && e.status === 'lockdown-applied').at(-1) || null;
+  const bypassProven = lockdownEntry && declaredProbe?.status === 'blocked' && bypassRaw?.status === 'blocked';
+  const bypass = bypassRaw ? {
+    ...bypassRaw,
+    status: bypassProven ? 'blocked' : (bypassRaw.status === 'blocked' ? 'failed-unproven' : bypassRaw.status),
+    detail: bypassProven
+      ? 'Lockdown applied; declared-host and unapproved-host direct fetches both blocked by CSP (securitypolicyviolation). Worker/wss outside this proof (disclosed).'
+      : `${bypassRaw.detail} Mandatory lockdown proof incomplete: lockdown=${lockdownEntry ? 'applied' : 'not applied'}, declared-host probe=${declaredProbe?.status ?? 'not run'}, unapproved-host probe=${bypassRaw.status}.`,
+  } : null;
   const bypassAttempts = log.filter((e) => e.kind === 'bypass-attempt').length;
 
   // Pending work stays visible (Today review): unverified configured
@@ -160,7 +174,7 @@ export function buildReport(log = getLog()) {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.4.19',
+    version: '0.4.20',
     verifiedDefinition: 'Verified = the most recent response-validated shielded (mixnet) evidence attempt for that flow in this session succeeded (F1: eth_blockNumber; F5: eth_getLogs response only, never its anchor). A later failed/invalid shielded attempt returns the flow to pending — an earlier success or a clearnet success never keeps it verified, so this count, the pending list and the Judge checklist per-flow status always agree. It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified most recently returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,
@@ -183,7 +197,7 @@ export function buildReport(log = getLog()) {
       gateway: 'All application flows go through shieldedRequest() in src/gateway.js; undeclared flows are refused. Tunnel connect/recovery is single-flight with generation IDs: simultaneous failures trigger one rebuild, stale-generation failures cannot degrade a recovered tunnel, a timed-out route is marked degraded and recovers before the next shielded request, retries are bounded with jitter, and a shielded request is never silently sent over clearnet.',
       leakGuard: 'Detection layer (main thread only): direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation outside the gateway is logged as DETECTED (same-origin static/runtime assets are the declared X1 exception). Detection is not prevention. Leak Guard cannot see inside workers, including the SDK worker: a worker opening a wss: connection (allowed scheme for entry gateways) would not be detected by Leak Guard. CSP worker-src limits worker scripts to self/blob; no stronger worker claim is made.',
       csp: 'Prevention layer: CSP connect-src blocks direct https to unapproved destinations. wss: is allowed as a scheme because entry gateways are decentralized community nodes on arbitrary hostnames (forceTls set, plain ws: never used); CSP cannot stop a direct wss connection. Destination-based, not transport-aware.',
-      lockdown: 'Optional clearnet lockdown: a second stricter CSP meta removes declared provider hosts from connect-src after the baseline (browser enforces policy intersection; baseline then needs reload). Proof is a declared-host probe securitypolicyviolation, never assumed.',
+      lockdown: 'Mandatory clearnet lockdown before any bypass PASS (v0.4.20): a second stricter CSP meta removes declared provider hosts from connect-src after the baseline (browser enforces policy intersection; baseline then needs reload). Proof is a declared-host probe securitypolicyviolation, never assumed.',
       limits: 'No protection claimed against arbitrary malicious code, browser extensions, compromised runtimes, or OS-level traffic. The Nym entry gateway sees the connecting IP; destinations see the exit IP and, unless separately encrypted, request content. On-chain activity remains public.',
     },
     reliability: reliabilityStats(),

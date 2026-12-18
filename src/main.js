@@ -1,7 +1,7 @@
 import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS, getNetwork, setNetwork } from './flows.js';
 import { recordDeviceRun } from './reliability.js';
-import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
+import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, lockdownBypassProof, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog, flowStatusFromLog, isFailureStatus } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 import { judgeChecklist, entriesLatencyMs } from './judge.js';
@@ -241,7 +241,7 @@ function startWait(title, flowIds) {
   decisionAck = false;
   $('wait-flows').innerHTML = flowIds.map((id) => {
     const f = FLOWS.find((x) => x.id === id);
-    const label = id === 'BYPASS' ? 'Direct fetch to unapproved host denied (CSP) — final step' : (f ? f.plain : id);
+    const label = id === 'BYPASS' ? 'Lockdown bypass proof (declared + unapproved hosts denied) — final step' : (f ? f.plain : id);
     return `<li id="wait-${id}">◌ ${label} <span class="ms">(${id})</span></li>`;
   }).join('');
   const started = Date.now();
@@ -535,13 +535,13 @@ $('judge-demo').addEventListener('click', async () => {
     // rubric item. Only a user cancel stops it.
     let bypass = { status: 'not-run' };
     if (!signal.aborted) {
-      stage('Final step · Bypass test — deliberate direct fetch must be blocked by CSP…');
-      bypass = await bypassTest(signal);
+      stage('Final step · Lockdown + bypass proof — declared and unapproved direct fetches must both be blocked by CSP…');
+      bypass = await lockdownBypassProof(signal);
       const li = $('wait-BYPASS');
       if (li) {
         li.classList.add('done');
         li.classList.toggle('failed', bypass.status !== 'blocked');
-        li.innerHTML = `${bypass.status === 'blocked' ? '✓' : '✗'} Direct fetch to unapproved host denied (CSP) — final step <span class="ms">${escapeHtml(bypass.status)}</span>`;
+        li.innerHTML = `${bypass.status === 'blocked' ? '✓' : '✗'} Lockdown bypass proof (declared + unapproved hosts denied) — final step <span class="ms">${escapeHtml(bypass.status)}</span>`;
       }
     }
     if (signal.aborted) {
@@ -557,7 +557,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.19', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.20', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -629,14 +629,14 @@ function renderRecorded() {
   const liveState = getTunnelState();
   $('recorded-evidence').innerHTML = `
     <details class="report-section recorded-section" id="recorded-details">
-    <summary>Recorded evidence — not live <span class="meta">testnet phone captures</span></summary>
+    <summary>Recorded evidence — not live <span class="meta">v0.4.19 phone + Node captures</span></summary>
     <p class="muted small">Captured ${escapeHtml(r.capturedOn)}. ${escapeHtml(r.note)}</p><p class="muted small mono">Recorded content SHA-256 (canonical JSON of label+capturedOn+runs+judge; recomputed in unit tests): ${escapeHtml(r.contentSha256 || 'n/a')}</p><p class="muted small">${escapeHtml(r.reliability || '')}</p>
     <ul class="recorded-list">${r.runs.map((x) => `<li>
       <strong>${escapeHtml(x.flowId)} ${escapeHtml(x.flow)}</strong> · ${escapeHtml(x.at)} · build ${escapeHtml(x.build)}<br>
       <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>
       ${escapeHtml(x.result)}</li>`).join('')}
     </ul>
-    <p class="muted small"><strong>Recorded scope:</strong> BSC testnet (97) only — not mainnet evidence.</p>
+    <p class="muted small"><strong>Recorded scope:</strong> v0.4.19 phone runs testnet (97) + mainnet read-only (56), earlier captures testnet, plus labelled Node record runs (not browser proof). F3 shielded success is not yet recorded — see F3 failure entry.</p>
     ${renderJudgeChecklist(judgeChecklist(r.judge), 'BSC testnet · chain 97 (recorded)')}
     <p class="muted small" id="recorded-live-state"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>
@@ -829,7 +829,7 @@ $('report-run').addEventListener('click', async () => {
       Object.assign(ctx, r);
       flowDone(flowId, r.entries);
     }
-    if (!signal.aborted) await bypassTest(signal);
+    if (!signal.aborted) await lockdownBypassProof(signal);
   } finally {
     endWait();
     setBusy(false);
@@ -839,7 +839,7 @@ $('report-run').addEventListener('click', async () => {
 $('report-export').addEventListener('click', downloadReport);
 $('bypass-run').addEventListener('click', async () => {
   setBusy(true);
-  try { await bypassTest(); } finally { setBusy(false); }
+  try { await lockdownBypassProof(); } finally { setBusy(false); }
   renderReport();
 });
 

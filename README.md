@@ -484,3 +484,19 @@ no private keys. Sample addresses/contracts are public read-only.
 
 ## License
 MIT — see LICENSE.
+
+## Status v0.4.20 (18 Dec 2026) — mandatory lockdown proof, recorded v0.4.19, F3 wording
+
+- Bypass PASS now requires mandatory clearnet lockdown first, then
+  BOTH declared-host and unapproved-host direct fetches blocked by
+  CSP securitypolicyviolation (Judge demo final step, Routing
+  Report run, standalone bypass button). Unapproved-only block is
+  reported failed-unproven. Worker/wss blind spot unchanged, disclosed.
+- Recorded evidence updated: v0.4.19 phone Judge PASS testnet +
+  mainnet read-only + Leak PASS (17 Dec), labelled Node record run
+  18 Dec with exact numbers, F3 failure recorded honestly.
+- F3 prompt wording neutralized: old wording was rejected by the
+  provider prompt filter (HTTP 400, reproduced 18 Dec); new wording
+  passes the filter (provider free-rate-limit was next response).
+  Shielded F3 success still pending phone proof on v0.4.20.
+- Phone proof needed: Judge demo (lockdown final step) + F3 run.

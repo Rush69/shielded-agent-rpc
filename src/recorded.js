@@ -10,12 +10,30 @@ export const RECORDED_EVIDENCE = {
   // order). Unit test recomputes it with node:crypto and asserts
   // equality — edit any recorded datum and the test goes red
   // until this hash is recomputed the same way.
-  contentSha256: 'e61ef37949172b75325a1e5afc0e05f6df28e00b38f4847d47ba23aeb8aac79f',
-  reliability: 'Phone evidence 2026-12-16: Judge demo 5/5 PASS once (22:41 WIB) after multiple thin-topology failures same day; not a success-rate statistic.',
+  contentSha256: '6443968cb1e3cc1801fbb5270b9b449c27cd49f06cd66368278888d781c85777',
+  reliability: 'Phone evidence: Judge demo 5/5 PASS 2026-12-16 v0.3.3 and 2026-12-17 v0.4.19 testnet + mainnet (video), Leak PASS both networks v0.4.19; thin-topology failures also recorded same days; not a success-rate statistic.',
   label: 'Recorded, not live',
-  capturedOn: '2026-12-16 (WIB), Android phone, GitHub Pages build',
+  capturedOn: '2026-12-16 to 2026-12-18 (WIB), Android phone v0.4.19 runs + labelled Node record runs',
   note: 'Historical captures only. They do not count as verified in this session, and they do not prove the mixnet is reachable right now — use the live retry below for present state.',
   runs: [
+    {
+      at: '2026-12-17 18:06 WIB', build: 'v0.4.19', flowId: 'F1+F2+F4+F5+BYPASS',
+      flow: 'Judge demo full sequence, BSC testnet 97 (phone)', route: 'clearnet baseline vs shielded via Nym mixnet',
+      result: 'JUDGE DEMO PASS 5/5 checklist items on the then-current build; F5 eth_getLogs range 148,991,279-148,991,298 via Nym, 2 WBNB logs matched; session 4/5 flows verified (F3 not in Judge checklist, not recorded then); Leak Audit SOURCE IP CHANGED same evening (IPs redacted)',
+      latency: 'F5 shielded 20.6s vs clearnet 1.1s (other latencies not transcribed, not invented)',
+    },
+    {
+      at: '2026-12-17 19:58 WIB', build: 'v0.4.19', flowId: 'F1+F2+F4+F5+BYPASS',
+      flow: 'Judge demo + Leak Audit, BSC mainnet 56 read-only (phone video)', route: 'clearnet baseline vs shielded via Nym mixnet',
+      result: 'JUDGE DEMO PASS 5/5 checklist + Leak SOURCE IP CHANGED on mainnet read-only, captured on phone video; run numbers were not transcribed and are not invented here',
+      latency: 'not transcribed',
+    },
+    {
+      at: '2026-12-18 12:54 WIB', build: 'v0.4.19 endpoints (Node VM record, not browser/phone)', flowId: 'F1+F2+F4+F5',
+      flow: 'Record run 2, BSC testnet 97, SDK mix-fetch 3.1.2', route: 'shielded via Nym mixnet',
+      result: 'F1 block 149,141,328; F2 BNB $432.09; F5 eth_getLogs range 149,141,323-149,141,342, 0 WBNB logs in range; F4 source IP changed (redacted). F3 FAILED: provider prompt filter HTTP 400 on the old wording (diagnosed, wording fixed in v0.4.20, shielded re-proof pending). Bypass CSP cannot be proven in Node.',
+      latency: 'tunnel setup 42.8s; F1 shielded 15.9s vs clearnet 1.4s; F2 5.3s vs 2.5s; F5 1.3s; F4 5.2s; F3 failed 22.7s',
+    },
     {
       at: '2026-12-16 14:55 WIB', build: 'v0.1.2', flowId: 'F1',
       flow: 'BSC testnet RPC', route: 'shielded via Nym mixnet',

@@ -671,13 +671,13 @@ test('mainnet read-only option: endpoints, WBNB, 5-block F5 range', () => {
 test('reliability stats count PARTIAL, state small sample', () => {
   const st = reliabilityStats([]);
   assert.equal(st.totalRuns, HISTORICAL_RUNS.length);
-  assert.equal(st.pass, 2);
+  assert.equal(st.pass, 4);
   assert.equal(st.partial, 1);
-  assert.ok(Math.abs(st.passRate - 2 / 3) < 1e-9);
+  assert.ok(Math.abs(st.passRate - 4 / 5) < 1e-9);
   assert.match(st.note, /Small sample/);
   assert.match(st.note, /not a guarantee/);
   const withDevice = reliabilityStats([{ verdict: 'PASS', passed: 5, total: 5, tunnelSetupMs: 12000 }]);
-  assert.equal(withDevice.totalRuns, 4);
+  assert.equal(withDevice.totalRuns, 6);
   assert.equal(withDevice.medianTunnelSetupMs, 12000);
   assert.equal(buildReport().reliability.totalRuns >= 3, true);
 });
@@ -714,7 +714,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -779,7 +779,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -802,7 +802,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.equal(r.coverage.verifiedFlows, 2);
   // Pending = exactly the unverified configured flows; verified F1/F2
   // and proven bypass never listed.
-  assert.deepEqual(r.pending.map((p) => p.id), ['F3', 'F4', 'F5']);
+  assert.deepEqual(r.pending.map((p) => p.id), ['F3', 'F4', 'F5', 'bypass']); // v0.4.20: unapproved-only block is NOT bypass proof without lockdown+declared probe
   // Per-flow flags agree with the same proof.
   for (const f of r.flows) assert.equal(f.verified, proof.verifiedFlowIds.includes(f.id), f.id);
   // Undeclared flowIds never inflate the badge past Report coverage.
@@ -815,7 +815,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -843,7 +843,7 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
 });
 
 test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
@@ -935,7 +935,7 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
   // Judge caption states the routing-latency definition.
   assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
 });
 
 
@@ -944,7 +944,7 @@ test('v0.4.15 Today phone polish: version pill, green only on success, micro-tex
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(html, /pill-version[^>]*>v0\.4\.19</);
+  assert.match(html, /pill-version[^>]*>v0\.4\.20</);
   assert.match(css, /\.coverage span \{[^}]*color: var\(--muted\)/);
   assert.match(css, /\.coverage span\.ok \{ color: var\(--shield\); \}/);
   assert.match(main, /coverage-score'\)\.classList\.toggle\('ok', n > 0\)/);
@@ -1021,7 +1021,7 @@ test('F1 contradiction (Today 2026-12-17): header, Report pending and Judge shar
   assert.match(agent, /evidence: 'block-number'/);
   assert.match(agent, /evidence: 'balance'/);
   assert.match(agent, /evidence: 'supply'/);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
 });
 
 
@@ -1075,5 +1075,22 @@ test('F1 tunnel-unavailable is not invalid; RPC error logged; invalid chain retr
     && /RPC error -32005: limit exceeded/.test(e.detail)));
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /not verified — Nym tunnel unavailable/);
-  assert.equal(buildReport().version, '0.4.19');
+  assert.equal(buildReport().version, '0.4.20');
+});
+
+test('v0.4.20 lockdown mandatory bypass + F3 neutral wording + recorded v0.4.19', () => {
+  const log = [
+    { kind: 'enforcement', flowId: null, route: 'clearnet', status: 'lockdown-applied', latencyMs: 0, at: '2026-12-18T10:30:00Z', detail: 'lockdown' },
+    { kind: 'declared-host-probe', flowId: null, route: 'clearnet', status: 'blocked', latencyMs: 10, at: '2026-12-18T10:30:01Z', detail: 'CSP' },
+    { kind: 'bypass-test', flowId: null, route: 'clearnet', status: 'blocked', latencyMs: 10, at: '2026-12-18T10:30:02Z', detail: 'CSP' },
+  ];
+  assert.equal(buildReport(log).bypassCheck.status, 'blocked');
+  assert.equal(buildReport(log.slice(1)).bypassCheck.status, 'failed-unproven');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /lockdownBypassProof\(signal\)/);
+  const agent = readFileSync(new URL('../src/agent.js', import.meta.url), 'utf8');
+  assert.match(agent, /Summarize the given public data in two short sentences/);
+  // old prompt-filter-trigger wording removed from payload
+  assert.ok(RECORDED_EVIDENCE.runs.some((r) => /v0.4.19/.test(r.build) && /149,141,328/.test(r.result)));
+  assert.ok(RECORDED_EVIDENCE.runs.some((r) => /F3 FAILED/.test(r.result)));
 });

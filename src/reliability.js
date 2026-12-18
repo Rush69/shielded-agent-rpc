@@ -8,6 +8,8 @@
 export const HISTORICAL_RUNS = [
   { at: '2026-12-16 22:41 WIB', build: 'v0.3.3', network: 'testnet', verdict: 'PASS', passed: 5, total: 5, source: 'recorded phone run' },
   { at: '2026-12-16 23:00 WIB', build: 'v0.3.4', network: 'testnet', verdict: 'PASS', passed: 5, total: 5, source: 'recorded phone run' },
+  { at: '2026-12-17 18:06 WIB', build: 'v0.4.19', network: 'testnet', verdict: 'PASS', passed: 5, total: 5, source: 'recorded phone run' },
+  { at: '2026-12-17 19:58 WIB', build: 'v0.4.19', network: 'mainnet', verdict: 'PASS', passed: 5, total: 5, source: 'recorded phone video run (numbers not transcribed)' },
   { at: '2026-12-16 23:26 WIB', build: 'v0.3.5', network: 'testnet', verdict: 'PARTIAL', passed: 2, total: 5, source: 'recorded phone run (Nym topology thin; IP + bypass passed, RPC flows failed)' },
 ];
 
@@ -45,6 +47,6 @@ export function reliabilityStats(deviceRuns = loadDeviceRuns()) {
     pass, partial, failed,
     passRate: runs.length ? pass / runs.length : null,
     medianTunnelSetupMs: median(setups),
-    note: `Small sample (${runs.length} Judge demo runs: ${HISTORICAL_RUNS.length} recorded phone runs 2026-12-16 + ${deviceRuns.length} on this device). Pass-rate is descriptive, not a guarantee; Nym topology thinness caused the PARTIAL run. Failures are counted, not hidden.`,
+    note: `Small sample (${runs.length} Judge demo runs: ${HISTORICAL_RUNS.length} recorded phone runs 2026-12-16/17 + ${deviceRuns.length} on this device). Pass-rate is descriptive, not a guarantee; Nym topology thinness caused the PARTIAL run. Failures are counted, not hidden.`,
   };
 }
