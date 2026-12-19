@@ -9,15 +9,13 @@
   Content-Security-Policy: browser enforcement layer.
   connect-src: this origin, the declared flow destinations (reachable
   directly only for the labelled Leak Audit baseline), and Nym topology
-  hosts found in the SDK bundle (validator/frontdoor). Entry gateways are
-  decentralized community nodes on arbitrary hostnames (verified live:
-  wss://nym-exit.ro-19.lunardao.net:9001), so no hostname allowlist can
-  cover them — wss: is allowed as a scheme and forceTls is set in the
-  gateway so plain ws: is never used. A direct https fetch to any other
-  destination is blocked by the browser — that is what the bypass test
-  proves. Declared limit: CSP cannot stop a direct wss: connection;
-  Leak Guard detects main-thread WebSocket attempts. CSP is
-  destination-based, not transport-aware.
+  hosts found in the SDK bundle (validator/frontdoor). No wss: scheme:
+  only 8 exact entry-gateway wss://host:port origins are allowed, so
+  arbitrary direct wss is blocked from page load. At load the gateway
+  fetches Nym topology, narrows to the subset still listed as entry
+  gateways in a second CSP meta (intersection), and passes the chosen
+  gateway identity as preferredGateway. CSP is destination-based, not
+  transport-aware.
 -->
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
@@ -57,11 +55,18 @@
     https://9.9.9.9
     https://1.1.1.1
     https://8.8.8.8
-    wss:;
+    wss://gw-de-02.nym.aethergate.org:9001
+    wss://gw-nl-03.nym.aethergate.org:9001
+    wss://gw-fr-02.nym.aethergate.org:9001
+    wss://gateway9.lunardao.net:9001
+    wss://nym-exit.ro-23.lunardao.net:9001
+    wss://exit-node.finland-13.nym.cat:9001
+    wss://gw2.nymers.com:9001
+    wss://exits-nl-10.aurorasky.org:9001;
   base-uri 'self';
   form-action 'none'
 " />
-  <script type="module" crossorigin src="./assets/index-Dv9Ji8WK.js"></script>
+  <script type="module" crossorigin src="./assets/index-DG8XpEUP.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-X8cLqfwb.css">
 </head>
 <body>
@@ -73,7 +78,7 @@
       <p id="tunnel-pill" class="pill pill-idle">Tunnel idle · no request is using Nym</p>
       <p id="verified-badge" class="pill pill-badge">0/5 flows verified live this session</p>
       <p id="network-badge" class="pill pill-network">BSC testnet · 97</p>
-      <p class="pill pill-version" aria-label="App version">v0.4.21</p>
+      <p class="pill pill-version" aria-label="App version">v0.4.22</p>
     </div>
   </div>
 </header>
@@ -270,15 +275,17 @@
         <summary>Enforcement limits</summary>
       <ul>
         <li><strong>Gateway:</strong> all app flows go through one function; undeclared flows are refused.</li>
-        <li><strong>Leak Guard:</strong> detects and logs direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation on the main thread outside the gateway. Detection is not prevention. It cannot see inside workers (including the SDK worker): a worker opening a <code>wss:</code> connection (allowed scheme) would not be detected by Leak Guard. CSP <code>worker-src</code> limits worker scripts to this origin/blob; no stronger worker claim is made.</li>
+        <li><strong>Leak Guard:</strong> detects and logs direct fetch/XHR/sendBeacon/WebSocket/EventSource/Worker creation on the main thread outside the gateway. Detection is not prevention. It cannot see inside workers (including the SDK worker): worker traffic would not be detected by Leak Guard, but CSP restricts worker connections to declared https hosts and the pinned exact entry-gateway wss origins; arbitrary wss is blocked. CSP <code>worker-src</code> limits worker scripts to this origin/blob.</li>
         <li><strong>CSP:</strong> declared destinations remain directly reachable
       clearnet (they are allowlisted for the labelled baseline); CSP blocks
       only undeclared destinations. A direct fetch to a declared provider
       host is detected by Leak Guard, not blocked. The browser blocks direct https connections to
-      unapproved destinations. Entry gateways are decentralized community
-      nodes on arbitrary hostnames, so <code>wss:</code> is allowed as a scheme
-      (TLS forced, plain <code>ws:</code> never used) — CSP cannot stop a direct
-      wss connection. Destination-based, not transport-aware.</li>
+      unapproved destinations. Static CSP allows only 8 exact entry-gateway
+      wss origins (no <code>wss:</code> scheme, TLS forced, plain
+      <code>ws:</code> never used); gateway pinning at load narrows to the
+      subset still in Nym topology, so arbitrary direct wss is CSP-blocked
+      from page load. A script could still connect to a pinned gateway
+      host itself. Destination-based, not transport-aware.</li>
       </ul>
       <h3>Declared exceptions</h3>
       <ul>

@@ -142,6 +142,116 @@ export function armFreshGateway() {
   freshGatewayArmed = true;
 }
 
+// --- Dynamic gateway pinning (fix/wss-gateway-pinning) ---------------------
+// Static CSP allows only 8 exact entry-gateway wss origins (no wss:
+// scheme), so arbitrary direct WebSocket is CSP-blocked from page load.
+// Pinning at load narrows to the subset still listed in topology; a
+// later CSP meta can only narrow (intersection), never widen.
+// we fetch the Nym topology (validator host already in CSP), pick a small
+// set of entry gateways with a hostname + wss port, inject ONE extra CSP
+// meta allowing only those exact wss://host:port origins, and pass the
+// chosen gateway identity as preferredGateway (verified: SDK registers
+// with exactly that gateway). Browsers enforce the intersection of all
+// CSP metas and a meta can never widen an earlier one, so rotation stays
+// inside the pinned set; if every pinned gateway fails, a page reload
+// picks a fresh set — stated in the log, never a silent wss: fallback.
+// Topology fetch failure is fail-closed: shielded request not sent.
+export const TOPOLOGY_URL = 'https://validator.nymtech.net/api/v2/nym-nodes/described';
+export const GATEWAY_PIN_COUNT = 5;
+export const STATIC_PINNED_GATEWAY_HOSTS = [
+  'gw-de-02.nym.aethergate.org', 'gw-nl-03.nym.aethergate.org',
+  'gw-fr-02.nym.aethergate.org', 'gateway9.lunardao.net',
+  'nym-exit.ro-23.lunardao.net', 'exit-node.finland-13.nym.cat',
+  'gw2.nymers.com', 'exits-nl-10.aurorasky.org',
+];
+const NYM_TOPOLOGY_HOSTS = [
+  'https://validator.nymtech.net', 'https://rpc.nymtech.net',
+  'https://nym-frontdoor.vercel.app', 'https://nym-frontdoor.global.ssl.fastly.net',
+  'https://nymvpn-frontdoor.global.ssl.fastly.net', 'https://cdn1.media-platform.net',
+  'https://nymvpn.com', 'https://edge1.streaming-gateway.com',
+  'https://nym-statistics-api.nymtech.cc', 'https://9.9.9.9',
+  'https://1.1.1.1', 'https://8.8.8.8',
+];
+const DECLARED_HTTPS_HOSTS = [
+  'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
+  'https://data-seed-prebsc-1-s2.bnbchain.org:8545',
+  'https://bsc-testnet-rpc.publicnode.com', 'https://bsc-testnet.bnbchain.org',
+  'https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org',
+  'https://bsc-dataseed1.bnbchain.org', 'https://bsc-dataseed2.bnbchain.org',
+  'https://text.pollinations.ai', 'https://ai-gateway.kilo.ai',
+  'https://api.coingecko.com', 'https://api.coinbase.com',
+  'https://api.kraken.com', 'https://icanhazip.com',
+  'https://checkip.amazonaws.com', 'https://api.ipify.org',
+  'https://httpbin.org', 'https://jsonip.com', 'https://www.cloudflare.com',
+];
+let pinnedGateways = null;
+let pinningPromise = null;
+let gatewayCursor = 0;
+export function getPinnedGateways() { return pinnedGateways ? [...pinnedGateways] : null; }
+
+export function selectGatewayCandidates(data, rand = Math.random, count = GATEWAY_PIN_COUNT, allowlist = STATIC_PINNED_GATEWAY_HOSTS) {
+  const seen = new Set();
+  const cands = [];
+  for (const node of data?.data ?? []) {
+    const d = node?.description ?? {};
+    const host = d.host_information?.hostname;
+    const identity = d.host_information?.keys?.ed25519;
+    const port = d.mixnet_websockets?.wss_port;
+    if (d.declared_role?.entry !== true) continue;
+    if (allowlist && !allowlist.includes(host)) continue;
+    if (typeof host !== 'string' || !/^[a-z0-9.-]+$/i.test(host) || seen.has(host)) continue;
+    if (typeof identity !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(identity)) continue;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+    seen.add(host);
+    cands.push({ host, identity, port, wssOrigin: `wss://${host}:${port}` });
+  }
+  for (let i = cands.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [cands[i], cands[j]] = [cands[j], cands[i]];
+  }
+  return cands.slice(0, count);
+}
+
+export function gatewayPinningCsp(gateways) {
+  const wss = (gateways ?? []).map((gw) => gw.wssOrigin).join(' ');
+  return `connect-src 'self' ${DECLARED_HTTPS_HOSTS.join(' ')} ${NYM_TOPOLOGY_HOSTS.join(' ')}${wss ? ` ${wss}` : ''}`;
+}
+
+export async function ensureGatewayPinning({ fetchFn = null, doc = typeof document !== 'undefined' ? document : null, rand = Math.random } = {}) {
+  if (pinnedGateways) return pinnedGateways;
+  if (pinningPromise) return pinningPromise;
+  pinningPromise = (async () => {
+    const doFetch = fetchFn ?? ((...args) => fetch(...args));
+    insideGateway = true;
+    let data;
+    try {
+      const res = await doFetch(TOPOLOGY_URL, { signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error(`topology HTTP ${res.status}`);
+      data = await res.json();
+    } finally { insideGateway = false; }
+    const gateways = selectGatewayCandidates(data, rand);
+    if (gateways.length === 0) throw new Error('no statically pinned entry gateway still listed in topology; release update needed');
+    if (doc && !doc.getElementById('csp-gateway-pinning')) {
+      const meta = doc.createElement('meta');
+      meta.httpEquiv = 'Content-Security-Policy';
+      meta.content = gatewayPinningCsp(gateways);
+      meta.id = 'csp-gateway-pinning';
+      doc.head.appendChild(meta);
+    }
+    pinnedGateways = gateways;
+    emit({ kind: 'enforcement', flowId: null, route: 'infrastructure', status: 'gateway-pinned', latencyMs: 0, at: new Date().toISOString(), detail: `Gateway pinning: CSP allows only ${gateways.length} exact entry-gateway wss origins (${gateways.map((gw) => gw.wssOrigin).join(', ')}); arbitrary wss is CSP-blocked. Rotation stays inside this set; reload picks a fresh set.` });
+    return gateways;
+  })();
+  try { return await pinningPromise; } finally { pinningPromise = null; }
+}
+
+export async function nextPinnedGateway(opts = {}) {
+  const gateways = await ensureGatewayPinning(opts);
+  const gw = gateways[gatewayCursor % gateways.length];
+  gatewayCursor += 1;
+  return gw;
+}
+
 // Hard bound on tunnel setup (phone 2026-12-19: retry stuck at
 // Step 2 for 862.3s; fresh session setup generation 2 took
 // 484.4s with describe-nodes timeout). The old 60s race covered
@@ -271,6 +381,8 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
             insideGateway = true;
             let mod;
             try {
+              const gw = await nextPinnedGateway();
+              onStage?.(`Pinned entry gateway ${gw.host} · arbitrary wss CSP-blocked`);
               mod = loadModule ? await loadModule(serial) : await loadFreshMixModule(serial);
               onStage?.('Initializing and connecting to Nym · shielded request not sent yet');
               // Clear the 60s timer when setup settles: an uncleared
@@ -279,7 +391,7 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
               let setupTimer;
               try {
                 await Promise.race([
-                  mod.setupMixTunnel({ forceTls: true }),
+                  mod.setupMixTunnel({ forceTls: true, preferredGateway: gw.identity, clientId: 'shielded-v0422-pinned' }),
                   new Promise((_, reject) => {
                     setupTimer = setTimeout(
                       () => reject(new Error(`Nym tunnel setup timed out after ${Math.round(setupTimeoutMs/1000)}s (hard cap incl. module load/describe nodes)`)), setupTimeoutMs);
@@ -607,7 +719,7 @@ function guardEmit(target, kindLabel, url) {
 // Main-thread detection only (Cemong F-04/F-05): fetch, XHR,
 // sendBeacon, WebSocket, EventSource and Worker creation are
 // wrapped/logged. Leak Guard cannot see inside workers — a
-// worker opening wss: (allowed scheme) is NOT detected here;
+// worker opening a WebSocket is NOT detected here; CSP restricts it to pinned gateway origins;
 // CSP worker-src limits worker scripts to self/blob. Same-origin
 // fetches are the declared X1 exception (static assets + runtime
 // parts, no application data).
@@ -645,9 +757,9 @@ export function installLeakGuard(target = typeof window !== 'undefined' ? window
       return origBeacon(url, data);
     };
   }
-  // CSP must allow wss: as a scheme (decentralized entry gateways), so a
-  // direct main-thread WebSocket is detected here even though CSP cannot
-  // block it. The SDK tunnel runs in a worker and is not affected.
+  // Static CSP has no wss: scheme; only pinned exact gateway origins are
+  // allowed after pinning. A direct main-thread WebSocket is detected
+  // here and arbitrary hosts are also CSP-blocked.
   if (typeof target.WebSocket === 'function') {
     const OrigWebSocket = target.WebSocket;
     target.WebSocket = class extends OrigWebSocket {
@@ -656,7 +768,7 @@ export function installLeakGuard(target = typeof window !== 'undefined' ? window
           emit({
             kind: 'bypass-attempt', flowId: null, route: 'clearnet',
             status: 'detected', latencyMs: 0, at: new Date().toISOString(),
-            detail: `Direct WebSocket outside gateway: ${url} (detected; CSP allows wss: for entry gateways, so not blocked by CSP)`,
+            detail: `Direct WebSocket outside gateway: ${url} (detected; arbitrary wss hosts are CSP-blocked, only pinned entry-gateway origins allowed)`,
           });
         }
         super(url, protocols);
@@ -698,31 +810,36 @@ export function installLeakGuard(target = typeof window !== 'undefined' ? window
 // CSP allowlist. This lockdown injects a SECOND, stricter CSP
 // meta (browsers enforce the intersection of all policies):
 // connect-src drops every declared provider host, keeping only
-// self + Nym topology hosts + wss:. Baseline then needs a reload
+// self + Nym topology hosts + pinned exact gateway wss origins only.
+// Baseline then needs a reload
 // — stated in the UI. Whether the browser enforces a dynamically
 // inserted meta policy is proven live by declaredHostProbe():
 // PASS only on a securitypolicyviolation for the declared host.
-export const LOCKDOWN_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "connect-src 'self' https://validator.nymtech.net https://rpc.nymtech.net https://nym-frontdoor.vercel.app https://nym-frontdoor.global.ssl.fastly.net https://nymvpn-frontdoor.global.ssl.fastly.net https://cdn1.media-platform.net https://nymvpn.com https://edge1.streaming-gateway.com https://nym-statistics-api.nymtech.cc https://9.9.9.9 https://1.1.1.1 https://8.8.8.8 wss:",
-  "base-uri 'self'",
-  "form-action 'none'",
-].join('; ');
+export function buildLockdownCsp(gateways = pinnedGateways ?? []) {
+  const wss = gateways.map((gw) => gw.wssOrigin).join(' ');
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "worker-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    `connect-src 'self' ${NYM_TOPOLOGY_HOSTS.join(' ')}${wss ? ` ${wss}` : ''}`,
+    "base-uri 'self'",
+    "form-action 'none'",
+  ].join('; ');
+}
+export const LOCKDOWN_CSP = buildLockdownCsp([]);
 let lockdownApplied = false;
 export function isLockdownApplied() { return lockdownApplied; }
 export function applyClearnetLockdown(doc = typeof document !== 'undefined' ? document : null) {
   if (!doc || lockdownApplied) return lockdownApplied;
   const meta = doc.createElement('meta');
   meta.httpEquiv = 'Content-Security-Policy';
-  meta.content = LOCKDOWN_CSP;
+  meta.content = buildLockdownCsp();
   meta.id = 'csp-lockdown';
   doc.head.appendChild(meta);
   lockdownApplied = true;
-  emit({ kind: 'enforcement', flowId: null, route: 'clearnet', status: 'lockdown-applied', latencyMs: 0, at: new Date().toISOString(), detail: 'Stricter CSP injected: declared provider hosts removed from connect-src (intersection enforced by browser); clearnet baseline needs reload. Proof requires declared-host probe violation.' });
+  emit({ kind: 'enforcement', flowId: null, route: 'clearnet', status: 'lockdown-applied', latencyMs: 0, at: new Date().toISOString(), detail: 'Stricter CSP injected: declared provider hosts removed from connect-src, only pinned exact gateway wss origins remain (intersection enforced by browser); clearnet baseline needs reload. Proof requires declared-host probe violation.' });
   return true;
 }
 
@@ -792,9 +909,14 @@ export function declaredHostProbe(signal = null) {
 // provider host AND to an unapproved host. Either probe succeeding
 // or failing without a violation event = not proven. Clearnet
 // baseline afterwards needs a reload — disclosed in UI copy.
-// Worker/wss blind spot is unchanged and still disclosed: this
-// proves https connect-src enforcement, not worker traffic.
+// Arbitrary wss is CSP-blocked (no wss: scheme; pinned exact gateway
+// origins only). Worker traffic itself remains invisible to Leak Guard.
 export async function lockdownBypassProof(signal = null) {
+  try { await ensureGatewayPinning(); } catch (e) {
+    const detail = `Gateway pinning failed (${String(e?.message || e)}); lockdown proof not run, shielded flows fail closed. Reload to retry pinning.`;
+    emit({ kind: 'enforcement', flowId: null, route: 'clearnet', status: 'lockdown-proof-failed-unproven', latencyMs: 0, at: new Date().toISOString(), detail });
+    return { status: 'failed-unproven', detail, declared: { status: 'failed-unproven' }, unapproved: { status: 'failed-unproven' } };
+  }
   applyClearnetLockdown();
   const declared = await declaredHostProbe(signal);
   const unapproved = signal?.aborted ? { status: 'cancelled' } : await bypassTest(signal);
@@ -803,7 +925,7 @@ export async function lockdownBypassProof(signal = null) {
     : (declared.status === 'not-blocked' || unapproved.status === 'not-blocked') ? 'not-blocked'
     : signal?.aborted ? 'cancelled' : 'failed-unproven';
   const detail = blocked
-    ? 'Lockdown applied, then direct fetch to a declared provider host AND to an unapproved host were both blocked by CSP (securitypolicyviolation). Clearnet baseline now needs a reload; shielded flows continue via Nym. Worker/wss traffic remains outside this proof (disclosed).'
+    ? 'Lockdown applied, then direct fetch to a declared provider host AND to an unapproved host were both blocked by CSP (securitypolicyviolation). Clearnet baseline now needs a reload; shielded flows continue via pinned Nym gateway. Arbitrary wss is CSP-blocked; worker traffic remains invisible to Leak Guard (disclosed).'
     : `Lockdown bypass proof NOT proven: declared-host probe=${declared.status}, unapproved-host probe=${unapproved.status}. PASS requires both blocked by CSP violation events.`;
   emit({ kind: 'enforcement', flowId: null, route: 'clearnet', status: `lockdown-proof-${status}`, latencyMs: 0, at: new Date().toISOString(), detail });
   return { status, detail, declared, unapproved };
