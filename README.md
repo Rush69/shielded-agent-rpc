@@ -520,6 +520,20 @@ MIT — see LICENSE.
   `liquid/lfm-3-1.7b:free` (verified via Nym 19 Dec, HTTP 200),
   Pollinations kept as declared fallback, per-endpoint model
   override in the gateway, CSP allowlist updated.
-- Node record run 19 Dec v0.4.21 endpoints: 5/5 flows PASS
+- Node record run 19 Dec v0.4.21 endpoints: F1-F5 passed
   (F1 block 149,341,183; F2 $454.01; F5 0 logs; F4 IP changed;
-  F3 Kilo summary HTTP 200). Phone proof of v0.4.21 still needed.
+  F3 Kilo summary HTTP 200).
+- Recorded phone run 19 Dec 2026 v0.4.21: F1-F5 passed on BSC
+  testnet (Rico phone session = Rico's own phone, 14:15-14:21 WIB;
+  recorded evidence, not a live demo; IPs redacted). Honest
+  sequence: first connection failed bounded fail-closed, retry
+  F1/F2 passed, F3 Kilo summary 8.6s, F4 source IP differed
+  (21.6s), F5 passed. Unit tests 52/52.
+- Evidence: `evidence/recorded-evidence.json`, contentSha256
+  `ae0a7635afd8af70f341efcc2ea04f571aea4cf2cf096a2aefec6fea8090be23`
+  (verify with `sha256sum -c SHA256SUMS` in `evidence/`).
+- Limits, stated plainly: Nym does not hide query content from
+  the destination - the exit/destination sees the query; the
+  entry gateway still sees the client IP; timing correlation is
+  reduced, not eliminated; worker/wss blind spots disclosed.
+  Read-only: no wallet, signing, or funds.
