@@ -142,6 +142,27 @@ export function armFreshGateway() {
   freshGatewayArmed = true;
 }
 
+// Hard bound on tunnel setup (phone 2026-12-19: retry stuck at
+// Step 2 for 862.3s; fresh session setup generation 2 took
+// 484.4s with describe-nodes timeout). The old 60s race covered
+// only setupMixTunnel() itself — module load (~18 MB runtime)
+// and any SDK bootstrap before it were uncapped. The whole
+// setup (disconnect + module load + setupMixTunnel, all bounded
+// attempts together) now races one deadline; on expiry the
+// generation is invalidated so a zombie setup can never claim
+// ready later or block the next retry. Fail-closed: request not
+// sent, no clearnet fallback.
+export const TUNNEL_SETUP_TIMEOUT_MS = 100000;
+
+function invalidateTunnelGeneration(reason) {
+  tunnelGeneration += 1;
+  tunnelPromise = null;
+  mixFetchFn = null;
+  disconnectFn = null;
+  setTunnelState('failed');
+  emit({ kind: 'tunnel', flowId: 'X2', route: 'infrastructure', status: 'failed', latencyMs: 0, at: new Date().toISOString(), generation: tunnelGeneration, detail: `${reason}. Stale setup result will be discarded; shielded request not sent, no clearnet fallback.` });
+}
+
 // Per-attempt cap enforced by racing, not by AbortSignal alone:
 // phone 2026-12-16, a mixFetch attempt ran 104.4s despite a 26s
 // AbortSignal cap — the SDK does not reliably honour the signal, so
@@ -175,11 +196,20 @@ function waitOrAbort(promise, signal) {
   if (signal.aborted) return Promise.resolve(false);
   return Promise.race([
     promise,
-    new Promise((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true })),
+    new Promise((resolve) => signal.addEventListener('abort', () => {
+      // Cancel discards the in-flight setup (phone 2026-12-19):
+      // invalidate its generation so its late result is ignored
+      // and the next retry starts a genuinely fresh generation
+      // instead of re-joining a zombie single-flight promise.
+      if (tunnelPromise === promise && tunnelState !== 'ready') {
+        invalidateTunnelGeneration('Tunnel setup cancelled by user');
+      }
+      resolve(false);
+    }, { once: true })),
   ]);
 }
 
-export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null, loadModule = null, disconnectTimeoutMs = 5000, signal = null } = {}) {
+export async function ensureTunnel(onStage, { rebuild = false, forGeneration = null, setup = null, loadModule = null, disconnectTimeoutMs = 5000, signal = null, setupTimeoutMs = TUNNEL_SETUP_TIMEOUT_MS } = {}) {
   if (signal?.aborted) return false;
   // Stale failure asking for recovery after a newer tunnel already
   // recovered: nothing to rebuild.
@@ -190,6 +220,7 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
   // rebuild, never five.
   if (tunnelPromise) return waitOrAbort(tunnelPromise, signal);
   const recovering = rebuild || tunnelState === 'degraded' || tunnelState === 'failed';
+  let boundedRef = null;
   tunnelGeneration += 1;
   const generation = tunnelGeneration;
   tunnelPromise = (async () => {
@@ -225,6 +256,7 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
           }
           if (setup) {
             const r = await setup(generation, attempt);
+            if (generation !== tunnelGeneration) return false; // cancelled/superseded: discard
             mixFetchFn = r.mixFetch;
             disconnectFn = r.disconnectMixTunnel;
           } else {
@@ -250,13 +282,15 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
                   mod.setupMixTunnel({ forceTls: true }),
                   new Promise((_, reject) => {
                     setupTimer = setTimeout(
-                      () => reject(new Error('Nym tunnel setup timed out after 60s')), 60000);
+                      () => reject(new Error(`Nym tunnel setup timed out after ${Math.round(setupTimeoutMs/1000)}s (hard cap incl. module load/describe nodes)`)), setupTimeoutMs);
                   }),
                 ]);
               } finally { clearTimeout(setupTimer); }
             } finally { insideGateway = false; }
             // Only a successful setup installs its functions; a
-            // failed instance is discarded, never reused.
+            // failed instance is discarded, never reused. A stale
+            // generation (cancelled/timed out) installs nothing.
+            if (generation !== tunnelGeneration) return false;
             mixFetchFn = mod.mixFetch;
             disconnectFn = mod.disconnectMixTunnel;
           }
@@ -281,10 +315,28 @@ export async function ensureTunnel(onStage, { rebuild = false, forGeneration = n
       }
       return false;
     } finally {
-      tunnelPromise = null;
+      if (tunnelPromise === operation || tunnelPromise === boundedRef) tunnelPromise = null;
     }
   })();
-  return waitOrAbort(tunnelPromise, signal);
+  const operation = tunnelPromise;
+  // One hard deadline for the WHOLE setup operation. On expiry:
+  // invalidate the generation (zombie result discarded, next
+  // retry is a fresh generation), fail closed, stop waiting.
+  let deadlineTimer;
+  const bounded = Promise.race([
+    operation,
+    new Promise((resolve) => {
+      deadlineTimer = setTimeout(() => {
+        if ((tunnelPromise === operation || tunnelPromise === boundedRef) && generation === tunnelGeneration) {
+          invalidateTunnelGeneration(`Nym tunnel setup timed out after ${Math.round(setupTimeoutMs / 1000)}s (hard cap incl. module load/describe nodes)`);
+        }
+        resolve(false);
+      }, setupTimeoutMs);
+    }),
+  ]).finally(() => clearTimeout(deadlineTimer));
+  boundedRef = bounded;
+  tunnelPromise = bounded;
+  return waitOrAbort(bounded, signal);
 }
 
 // JSON-RPC / provider error from an invalid or HTTP-error body,
@@ -423,17 +475,28 @@ export async function shieldedRequest(flowId, { mode = 'shielded', init = {}, on
       const capMs = flow.attemptTimeoutMs?.[mode] ?? (mode === 'shielded' ? 26000 : 10000);
       const timeout = AbortSignal.timeout(capMs);
       const attemptSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      // Per-endpoint model override (F3 provider chain): same
+      // prompt, provider-specific model name / token budget.
+      let attemptInit = init;
+      if (ep.model && typeof init.body === 'string') {
+        try {
+          const parsed = JSON.parse(init.body);
+          parsed.model = ep.model;
+          if (ep.maxTokens) parsed.max_tokens = ep.maxTokens;
+          attemptInit = { ...init, body: JSON.stringify(parsed) };
+        } catch { /* non-JSON body: send as-is */ }
+      }
       const work = (async () => {
         let r;
         if (mode === 'shielded') {
-          r = await mixFetchFn(ep.url, { method: flow.method, ...init, signal: attemptSignal });
+          r = await mixFetchFn(ep.url, { method: flow.method, ...attemptInit, signal: attemptSignal });
         } else {
           onStage?.('Clearnet baseline (Leak Audit, labelled)');
           // Gateway-initiated clearnet is declared + labelled, not a bypass.
           // Mark it so Leak Guard does not log a false bypass attempt.
           insideGateway = true;
           try {
-            r = await fetch(ep.url, { method: flow.method, ...init, signal: attemptSignal });
+            r = await fetch(ep.url, { method: flow.method, ...attemptInit, signal: attemptSignal });
           } finally {
             insideGateway = false;
           }

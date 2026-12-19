@@ -10,12 +10,24 @@ export const RECORDED_EVIDENCE = {
   // order). Unit test recomputes it with node:crypto and asserts
   // equality — edit any recorded datum and the test goes red
   // until this hash is recomputed the same way.
-  contentSha256: '6443968cb1e3cc1801fbb5270b9b449c27cd49f06cd66368278888d781c85777',
-  reliability: 'Phone evidence: Judge demo 5/5 PASS 2026-12-16 v0.3.3 and 2026-12-17 v0.4.19 testnet + mainnet (video), Leak PASS both networks v0.4.19; thin-topology failures also recorded same days; not a success-rate statistic.',
+  contentSha256: '2a4b620ec70fb0273268c27de149f7b86f28c033a6204f64adfc5a769d787f42',
+  reliability: 'Phone evidence: Judge demo 5/5 PASS 2026-12-16 v0.3.3, 2026-12-17 v0.4.19 testnet + mainnet (video), 2026-12-19 v0.4.20 testnet; Leak PASS v0.4.19 both networks; thin-topology/setup-hang failures also recorded (2026-12-19 retry stuck 862s on v0.4.20, fixed v0.4.21 hard cap); not a success-rate statistic.',
   label: 'Recorded, not live',
-  capturedOn: '2026-12-16 to 2026-12-18 (WIB), Android phone v0.4.19 runs + labelled Node record runs',
+  capturedOn: '2026-12-16 to 2026-12-19 (WIB), Android phone runs + labelled Node record runs',
   note: 'Historical captures only. They do not count as verified in this session, and they do not prove the mixnet is reachable right now — use the live retry below for present state.',
   runs: [
+    {
+      at: '2026-12-19 12:20 WIB', build: 'v0.4.20', flowId: 'F1+F2+F4+F5+BYPASS',
+      flow: 'Judge demo full sequence, BSC testnet 97 (phone)', route: 'clearnet baseline vs shielded via Nym mixnet',
+      result: 'JUDGE DEMO PASS 5/5 checklist items; F1 block 149,327,035 via Nym, F2 BNB $451.78, F5 eth_getLogs range 149,327,033-149,327,052 0 WBNB logs, F4 source IP differed (redacted), CSP bypass blocked; session flows 4/5 (F3 not in Judge). Same day manual F3 failed tunnel-unavailable fail-closed and a fresh-gateway retry hung 862.3s at connecting (request not sent) — fixed in v0.4.21 with a 100s hard setup cap + cancel invalidation.',
+      latency: 'F1 shielded 10.3s, F2 5.4s, F5 15.3s (phone screenshot)',
+    },
+    {
+      at: '2026-12-19 13:56 WIB', build: 'v0.4.21 endpoints (Node VM record, not browser/phone)', flowId: 'F1+F2+F3+F4+F5',
+      flow: 'Record run v0.4.21, BSC testnet 97, SDK mix-fetch 3.1.2', route: 'shielded via Nym mixnet',
+      result: '5/5 flows PASS: F1 block 149,341,183; F2 BNB $454.01; F5 eth_getLogs range 149,341,181-149,341,200, 0 WBNB logs; F4 source IP changed (redacted); F3 LLM via Kilo AI Gateway anonymous free model HTTP 200 with summary of the public facts (Pollinations anonymous tier rejects shared Nym exit IPs HTTP 400/403, measured same day, kept as fallback). Bypass CSP cannot be proven in Node.',
+      latency: 'tunnel setup 27.3s; F1 13.0s; F2 6.7s; F5 2.3s; F4 8.9s; F3 9.2s',
+    },
     {
       at: '2026-12-17 18:06 WIB', build: 'v0.4.19', flowId: 'F1+F2+F4+F5+BYPASS',
       flow: 'Judge demo full sequence, BSC testnet 97 (phone)', route: 'clearnet baseline vs shielded via Nym mixnet',

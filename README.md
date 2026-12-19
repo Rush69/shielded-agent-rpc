@@ -28,7 +28,7 @@ routes via the Nym mixnet (`@nymproject/mix-fetch`). Four tabs:
 |----|------|-------|
 | F1 | BNB Chain RPC (testnet chain 97 default / mainnet chain 56 read-only; 4-endpoint fallback per network, publicnode first; block + balance + WBNB totalSupply eth_call) | mixnet |
 | F2 | BNB price (CoinGecko + Coinbase + Kraken fallback) | mixnet |
-| F3 | Agent LLM call (free keyless text.pollinations.ai, verified 2026-12-16; prompt = public chain facts only; shielded-only, never clearnet baseline; planner fallback) | mixnet |
+| F3 | Agent LLM call (free keyless Kilo AI Gateway anonymous free model primary, verified via Nym 2026-12-19; text.pollinations.ai fallback; prompt = public chain facts only; shielded-only, never clearnet baseline; planner fallback) | mixnet |
 | F4 | IP echo (icanhazip.com + 5 fallbacks: checkip, ipify, httpbin, jsonip, Cloudflare trace) | mixnet (+ labelled clearnet baseline in Leak Audit) |
 | F5 | BNB Chain log query · Nym-routed (shielded `eth_getLogs`, WBNB contract, latest 20 blocks testnet / 5 blocks mainnet, log query publicnode-only (bnbchain dataseed `eth_getLogs` disabled; anchor keeps 4-endpoint chain), range shown in log detail — not an explorer; rate-limit prone, failures pending) | mixnet |
 | X1 | Static assets | clearnet exception, declared |
@@ -500,3 +500,26 @@ MIT — see LICENSE.
   passes the filter (provider free-rate-limit was next response).
   Shielded F3 success still pending phone proof on v0.4.20.
 - Phone proof needed: Judge demo (lockdown final step) + F3 run.
+
+## Status v0.4.21 (19 Dec 2026) — hard setup timeout, cancel invalidation, F3 Kilo
+
+- Phone 19 Dec v0.4.20: Judge testnet PASS 5/5 checklist; manual
+  F3 tunnel-unavailable fail-closed; fresh-gateway retry hung
+  862.3s at connecting and a fresh session setup took 484.4s
+  (module load was uncapped — only setupMixTunnel had a race).
+- Fix: one 100s hard deadline for the whole tunnel setup
+  (disconnect + ~18 MB module load + setupMixTunnel/describe
+  nodes, bounded attempts together). On timeout or Cancel the
+  generation is invalidated: the zombie setup result is
+  discarded, progress stops, and retry starts a genuinely fresh
+  generation. Fail-closed throughout, no clearnet fallback.
+- F3: Pollinations anonymous tier rejects shared Nym exit IPs
+  (HTTP 400 prompt-filter page / 403, measured 18-19 Dec via
+  Nym; LLM7/OVH anonymous quotas also exhausted at shared
+  exits). Primary is now Kilo AI Gateway anonymous free model
+  `liquid/lfm-3-1.7b:free` (verified via Nym 19 Dec, HTTP 200),
+  Pollinations kept as declared fallback, per-endpoint model
+  override in the gateway, CSP allowlist updated.
+- Node record run 19 Dec v0.4.21 endpoints: 5/5 flows PASS
+  (F1 block 149,341,183; F2 $454.01; F5 0 logs; F4 IP changed;
+  F3 Kilo summary HTTP 200). Phone proof of v0.4.21 still needed.

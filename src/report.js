@@ -174,7 +174,7 @@ export function buildReport(log = getLog()) {
 
   return {
     report: 'Shielded Agent RPC — Routing Report',
-    version: '0.4.20',
+    version: '0.4.21',
     verifiedDefinition: 'Verified = the most recent response-validated shielded (mixnet) evidence attempt for that flow in this session succeeded (F1: eth_blockNumber; F5: eth_getLogs response only, never its anchor). A later failed/invalid shielded attempt returns the flow to pending — an earlier success or a clearnet success never keeps it verified, so this count, the pending list and the Judge checklist per-flow status always agree. It does not mean every attempt succeeded, the route is still healthy, or every possible request is leak-free.',
     claim: 'Narrow claim: the flows marked verified most recently returned successfully through the Nym mixnet in this session, and the Leak Audit IP echo saw a changed source IP when it passed. These checks do not prove every possible request is leak-free.',
     pending,

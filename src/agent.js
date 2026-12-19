@@ -77,7 +77,7 @@ export async function runFlow(flowId, opts) {
         init: {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            model: 'openai',
+            model: 'liquid/lfm-3-1.7b:free', // gateway overrides per endpoint
             messages: [
               // Neutral wording (v0.4.20): the previous agent/advice
               // phrasing was rejected by the provider prompt filter

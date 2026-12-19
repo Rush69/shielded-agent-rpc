@@ -119,10 +119,13 @@ export const FLOWS = [
     // agent.js refuses to send F3 over the clearnet baseline.
     // If it fails, the deterministic planner summary stands and
     // F3 stays pending, never counted verified.
-    purpose: 'LLM agent reasoning over public chain data, routed via Nym mixnet to a free keyless endpoint (text.pollinations.ai, no key bundled, no SLA); prompt is public data only; deterministic planner fallback if it fails',
-    host: 'text.pollinations.ai',
-    url: 'https://text.pollinations.ai/openai',
-    endpoints: [{ host: 'text.pollinations.ai', url: 'https://text.pollinations.ai/openai' }],
+    purpose: 'LLM agent reasoning over public chain data, routed via Nym mixnet to free keyless endpoints (Kilo AI Gateway anonymous free model primary, verified via Nym 2026-12-19 HTTP 200; text.pollinations.ai fallback — its anonymous tier rejects shared Nym exit IPs with HTTP 400/403, measured 2026-12-18/19; no key bundled, no SLA); prompt is public data only; deterministic planner fallback if it fails',
+    host: 'ai-gateway.kilo.ai (+ pollinations fallback)',
+    url: 'https://ai-gateway.kilo.ai/api/v1/chat/completions',
+    endpoints: [
+      { host: 'ai-gateway.kilo.ai', url: 'https://ai-gateway.kilo.ai/api/v1/chat/completions', model: 'liquid/lfm-3-1.7b:free', maxTokens: 1500 },
+      { host: 'text.pollinations.ai', url: 'https://text.pollinations.ai/openai', model: 'openai' },
+    ],
     attemptTimeoutMs: { shielded: 26000, clearnet: 8000 },
     retryOnceOnTimeout: true,
     validate: (d) => extractLlmText(d) != null,
