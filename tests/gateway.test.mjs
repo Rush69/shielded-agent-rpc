@@ -683,12 +683,12 @@ test('reliability stats count PARTIAL, state small sample', () => {
   assert.equal(buildReport().reliability.totalRuns >= 3, true);
 });
 
-test('lockdown CSP removes declared providers, keeps Nym, no wss scheme', () => {
+test('lockdown CSP removes declared providers, keeps Nym + wss', () => {
   for (const host of ['publicnode', 'coingecko', 'pollinations', 'icanhazip', 'bnbchain.org']) {
     assert.ok(!LOCKDOWN_CSP.includes(host), host);
   }
   assert.match(LOCKDOWN_CSP, /validator\.nymtech\.net/);
-  assert.ok(!/(^|\s)wss:(\s|;|$)/.test(LOCKDOWN_CSP));
+  assert.match(LOCKDOWN_CSP, /wss:/);
 });
 
 test('planner is explicit; LLM text extraction strict', () => {
@@ -715,7 +715,7 @@ test('v0.4.7 presentation: scope separation, collapsible cards/threat', () => {
   assert.doesNotMatch(html, /Protected from destinations/);
   assert.match(main, /flow-details/);
   assert.match(main, /recorded testnet evidence is separate/);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 test('shared count: badge proof and Report coverage agree on same log', () => {
@@ -780,7 +780,7 @@ test('v0.4.11 report hierarchy: summary first, detail sections collapsed', () =>
   assert.match(main, /\$\('recorded-details'\)/);
   assert.match(main, /rec\.open = true/);
   assert.match(css, /\.report-section > summary/);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 test('v0.4.12 report counts+pending derive from same proof, live on log', () => {
@@ -816,7 +816,7 @@ test('v0.4.12 report counts+pending derive from same proof, live on log', () => 
   assert.match(main, /renderProof\(\);\n  renderReportSummary\(\);\n\}\);/);
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?coverage-score[\s\S]*?count-verified[\s\S]*?report-pending[\s\S]*?data-flow-status/);
   assert.match(main, /function renderReport\(\) \{\n  const r = buildReport\(\);\n  applyReportSummary\(r\);/);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-scoped F1/F5', () => {
@@ -844,7 +844,7 @@ test('audit 2026-12-17: F4 garbage never ok, v6 strict, overhead sign, network-s
   // Malformed log objects never verify F5 or produce NaN evidence.
   const f5 = FLOWS.find((f) => f.id === 'F5');
   assert.equal(f5.validate({ result: [{ blockNumber: 'latest', address: 'WBNB' }] }), false);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, latency definition', async () => {
@@ -936,7 +936,7 @@ test('v0.4.14 small audit fixes: leak cancel, banner statuses, live detail, late
   assert.match(main, /function applyReportSummary\(r\) \{[\s\S]*?data-flow-detail-\$\{key\}[\s\S]*?enforcement-json[\s\S]*?reliability-detail[\s\S]*?recorded-live-state/);
   // Judge caption states the routing-latency definition.
   assert.match(main, /routing attempt time; one-time tunnel setup excluded/);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 
@@ -945,7 +945,7 @@ test('v0.4.15 Today phone polish: version pill, green only on success, micro-tex
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(html, /pill-version[^>]*>v0.4.22</);
+  assert.match(html, /pill-version[^>]*>v0.4.21</);
   assert.match(css, /\.coverage span \{[^}]*color: var\(--muted\)/);
   assert.match(css, /\.coverage span\.ok \{ color: var\(--shield\); \}/);
   assert.match(main, /coverage-score'\)\.classList\.toggle\('ok', n > 0\)/);
@@ -1022,7 +1022,7 @@ test('F1 contradiction (Today 2026-12-17): header, Report pending and Judge shar
   assert.match(agent, /evidence: 'block-number'/);
   assert.match(agent, /evidence: 'balance'/);
   assert.match(agent, /evidence: 'supply'/);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 
@@ -1076,7 +1076,7 @@ test('F1 tunnel-unavailable is not invalid; RPC error logged; invalid chain retr
     && /RPC error -32005: limit exceeded/.test(e.detail)));
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(main, /not verified — Nym tunnel unavailable/);
-  assert.equal(buildReport().version, '0.4.22');
+  assert.equal(buildReport().version, '0.4.21');
 });
 
 test('v0.4.20 lockdown mandatory bypass + F3 neutral wording + recorded v0.4.19', () => {
@@ -1096,7 +1096,7 @@ test('v0.4.20 lockdown mandatory bypass + F3 neutral wording + recorded v0.4.19'
   assert.ok(RECORDED_EVIDENCE.runs.some((r) => /F3 FAILED/.test(r.result)));
 });
 
-test('v0.4.22 hard setup timeout: hanging module load fails closed, stale result discarded, retry fresh generation', async () => {
+test('v0.4.21 hard setup timeout: hanging module load fails closed, stale result discarded, retry fresh generation', async () => {
   // Phone 2026-12-19: retry stuck 862.3s, fresh session setup
   // 484.4s. Module load was uncapped. setupTimeoutMs=300 here.
   let resolveLoad;
@@ -1127,7 +1127,7 @@ test('v0.4.22 hard setup timeout: hanging module load fails closed, stale result
   assert.equal(getTunnelState(), 'ready');
 });
 
-test('v0.4.22 cancel during setup discards stale generation; next run fresh', async () => {
+test('v0.4.21 cancel during setup discards stale generation; next run fresh', async () => {
   let setups = 0;
   const setup = async () => {
     setups += 1;
@@ -1150,7 +1150,7 @@ test('v0.4.22 cancel during setup discards stale generation; next run fresh', as
   assert.equal(setups, 2);
 });
 
-test('v0.4.22 F3 Kilo primary + Pollinations fallback, per-endpoint model, CSP host', async () => {
+test('v0.4.21 F3 Kilo primary + Pollinations fallback, per-endpoint model, CSP host', async () => {
   const f3 = FLOWS.find((f) => f.id === 'F3');
   assert.equal(f3.endpoints[0].host, 'ai-gateway.kilo.ai');
   assert.equal(f3.endpoints[0].model, 'liquid/lfm-3-1.7b:free');
@@ -1178,24 +1178,4 @@ test('v0.4.22 F3 Kilo primary + Pollinations fallback, per-endpoint model, CSP h
   assert.equal(bodies[1][1].model, 'openai');
   assert.equal(bodies[1][1].messages[0].content, 'Data: block=1');
   assert.ok(data.choices[0].message.content);
-});
-
-import { selectGatewayCandidates, gatewayPinningCsp, buildLockdownCsp } from '../src/gateway.js';
-test('gateway pinning: exact origins only, no wss scheme', () => {
-  const node = (id, host, entry = true, port = 9001) => ({ node_id: id, description: {
-    declared_role: { entry, mixnode: !entry },
-    host_information: { hostname: host, keys: { ed25519: 'EeAkR9FMPaASYE4eAUJaRzD3bLuhUA87bQFbQN5izeg2' } },
-    mixnet_websockets: { ws_port: 9000, wss_port: port },
-  } });
-  const data = { data: [node(1, 'gw1.example.net'), node(2, 'gw2.example.net'), node(3, 'mix.example.net', false), node(4, null), node(5, 'gw1.example.net'), node(6, 'bad host!'), node(7, 'gw3.example.net', true, null)] };
-  const cands = selectGatewayCandidates(data, () => 0, 5, null);
-  assert.deepEqual(cands.map((c) => c.host).sort(), ['gw1.example.net', 'gw2.example.net']);
-  assert.equal(cands[0].wssOrigin.startsWith('wss://'), true);
-  const pinCsp = gatewayPinningCsp(cands);
-  assert.match(pinCsp, /wss:\/\/gw1\.example\.net:9001/);
-  assert.ok(!/(^|\s)wss:(\s|;|$)/.test(pinCsp), 'no bare wss: scheme');
-  const lock = buildLockdownCsp(cands);
-  assert.match(lock, /wss:\/\/gw2\.example\.net:9001/);
-  assert.ok(!/(^|\s)wss:(\s|;|$)/.test(lock), 'lockdown no bare wss: scheme');
-  assert.ok(!lock.includes('publicnode'));
 });

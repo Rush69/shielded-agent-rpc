@@ -47,20 +47,16 @@ healthy, or every possible request is leak-free. All 5 flows are configured; unv
 - **Leak Guard:** detects and logs direct fetch / XHR / sendBeacon /
   WebSocket / EventSource / Worker creation on the main thread outside
   the gateway. Detection is not prevention. It cannot see inside
-  workers (including the SDK worker), but CSP restricts worker
-  connections to declared https hosts and pinned exact entry-gateway
-  wss origins; arbitrary wss is blocked. CSP `worker-src 'self' blob:`
-  limits worker scripts to this origin/blob.
+  workers (including the SDK worker): a worker opening a `wss:`
+  connection (allowed scheme, see below) would not be detected by
+  Leak Guard. CSP `worker-src 'self' blob:` limits worker scripts to
+  this origin/blob; no stronger worker claim is made.
 - **CSP:** `connect-src` in `index.html` blocks direct https to
   unapproved destinations (bypass test proves it via
-  `securitypolicyviolation`). Gateway pinning (v0.4.22): static CSP allows only 8 exact entry-gateway
-  `wss://host:port` origins (no `wss:` scheme); at page load the app
-  fetches Nym topology, narrows to the subset still listed in a second
-  CSP meta (intersection), and passes the chosen gateway identity as
-  `preferredGateway` with `forceTls` set. Arbitrary direct wss is
-  CSP-blocked from page load.
-  A script could still connect to a pinned gateway host itself. Rotation
-  stays inside the pinned set — reload picks a fresh set.
+  `securitypolicyviolation`). Entry gateways are decentralized community
+  nodes on arbitrary hostnames (verified: `wss://nym-exit.ro-19.lunardao.net:9001`),
+  so `wss:` is allowed as a scheme with `forceTls` set — CSP cannot stop
+  a direct wss connection; Leak Guard detects main-thread attempts.
   Destination-based, not transport-aware.
 - No protection claimed against arbitrary malicious code, extensions,
   compromised runtimes, or OS traffic. Entry gateway sees the connecting
@@ -542,14 +538,9 @@ MIT — see LICENSE.
   reduced, not eliminated; worker/wss blind spots disclosed.
   Read-only: no wallet, signing, or funds.
 
-
-## Status v0.4.22 (19 Dec 2026) — wss gateway pinning, phone re-proof pending
-
-- External bypass probe found arbitrary direct `wss:` could bypass
-  Nym in v0.4.21 (disclosed blind spot). v0.4.22 pins CSP to exact
-  entry-gateway wss origins only; arbitrary wss is CSP-blocked.
-- Branch evidence: unit tests 53/53, Node F1-F5 PASS via pinned
-  gateway, headless browser arbitrary wss CSP-blocked + tunnel ready.
-- Phone re-proof v0.4.22 is PENDING. Recorded phone evidence above
-  remains v0.4.21; do not claim phone PASS for v0.4.22 yet.
-- Freeze/revert path: v0.4.21 remains the fallback if phone fails.
+## v0.4.22 attempt reverted (19 Dec 2026 night)
+WSS gateway pinning passed Node/browser checks but Rico phone re-proof
+failed repeatedly (F1/F2/F5 tunnel unavailable/timeout, 0/5). Live was
+reverted to freeze v0.4.21; recorded phone run, video, X post and
+YouTube for v0.4.21 remain the submission evidence. See
+evidence/wss-gateway-pinning-2026-12-19.md.

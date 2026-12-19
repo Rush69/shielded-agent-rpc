@@ -1,7 +1,7 @@
 import { TASKS, runFlow, summarize } from './agent.js';
 import { FLOWS, getNetwork, setNetwork } from './flows.js';
 import { recordDeviceRun } from './reliability.js';
-import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, lockdownBypassProof, ensureGatewayPinning, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
+import { installLeakGuard, bypassTest, declaredHostProbe, applyClearnetLockdown, lockdownBypassProof, onLog, getLog, getTunnelState, onTunnelState, TUNNEL_COPY, armFreshGateway } from './gateway.js';
 import { buildReport, downloadReport, proofFromLog, flowStatusFromLog, isFailureStatus } from './report.js';
 import { RECORDED_EVIDENCE } from './recorded.js';
 import { judgeChecklist, entriesLatencyMs } from './judge.js';
@@ -11,10 +11,6 @@ import {
 } from './wait-ux.js';
 
 installLeakGuard();
-// Pin exact entry-gateway wss origins at page load (narrows static wss:
-// scheme via CSP intersection). Failure is logged by the first shielded
-// request failing closed; never a silent arbitrary-wss fallback claim.
-ensureGatewayPinning().catch(() => {});
 
 // v0.4.10: header is static (not sticky, no collapse, no scroll
 // listener). The collapsing sticky header kept ghosting/overlapping
@@ -561,7 +557,7 @@ $('judge-demo').addEventListener('click', async () => {
       // Reliability history: verdict counts only, no IPs.
       const setup = [...lastLog].reverse().find((e) => e.kind === 'tunnel' && e.status === 'ready');
       recordDeviceRun({
-        at: new Date().toISOString(), build: 'v0.4.22', network: runNetwork.id,
+        at: new Date().toISOString(), build: 'v0.4.21', network: runNetwork.id,
         verdict: check.verdict, passed: check.passed, total: check.total,
         tunnelSetupMs: setup?.latencyMs ?? null,
       });
@@ -849,8 +845,7 @@ $('bypass-run').addEventListener('click', async () => {
 
 $('lockdown-run').addEventListener('click', async () => {
   const out = $('lockdown-verdict');
-  out.textContent = 'Pinning entry gateways, applying stricter CSP (declared hosts removed), then probing a declared host directly…';
-  try { await ensureGatewayPinning(); } catch { /* lockdown still applies; shielded flows fail closed, reload to retry pinning */ }
+  out.textContent = 'Applying stricter CSP (declared hosts removed), then probing a declared host directly…';
   applyClearnetLockdown();
   setBusy(true);
   try {

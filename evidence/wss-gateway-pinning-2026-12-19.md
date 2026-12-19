@@ -40,3 +40,13 @@
    Bypass test lockdown-proof-blocked, screenshot banner.
 3. Update recorded evidence/hash/README/video/X only after phone PASS.
    If phone fails, revert to v0.4.21 freeze (disclosure stands).
+
+## Phone re-proof outcome (19 Dec 2026 night)
+- v0.4.22 deployed live; Node F1-F5 PASS and arbitrary wss CSP-blocked.
+- Rico phone re-proof FAILED repeatedly: F1 timeout at Nym exit (54.7s),
+  retry F1 61.6s failed, F2 6.3s failed, F5 tunnel unavailable 7.1s,
+  0/5 verified. No clearnet fallback was used.
+- Decision: revert live to freeze v0.4.21 (recorded phone run F1-F5 passed,
+  video/X/YouTube remain valid). WSS pinning stays on branch
+  fix/wss-gateway-pinning for a later wider gateway set attempt.
+  Arbitrary-wss blind spot disclosure for v0.4.21 stands.
