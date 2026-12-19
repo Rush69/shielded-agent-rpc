@@ -636,7 +636,7 @@ function renderRecorded() {
       <span class="mono">${escapeHtml(x.route)} · ${escapeHtml(x.latency)}</span><br>
       ${escapeHtml(x.result)}</li>`).join('')}
     </ul>
-    <p class="muted small"><strong>Recorded scope:</strong> phone runs v0.4.19 testnet (97) + mainnet read-only (56) and v0.4.20 testnet Judge PASS 2026-12-19, earlier captures testnet, plus labelled Node record runs (not browser proof). F3 shielded success recorded via Kilo in the 2026-12-19 Node run (5/5); phone F3 proof on v0.4.21 pending.</p>
+    <p class="muted small"><strong>Recorded scope:</strong> phone runs v0.4.19 testnet (97) + mainnet read-only (56) and v0.4.20 testnet Judge PASS 2026-12-19, earlier captures testnet, plus labelled Node record runs (not browser proof). F3 shielded success recorded via Kilo in the 2026-12-19 Node run (5/5); phone session 5/5 flows verified live 2026-12-19 incl. F3 Kilo.</p>
     ${renderJudgeChecklist(judgeChecklist(r.judge), 'BSC testnet · chain 97 (recorded)')}
     <p class="muted small" id="recorded-live-state"><strong>Current live state (separate):</strong> tunnel ${escapeHtml(liveState)}.
     If Nym topology is thin right now, that failure stays visible above — recorded runs never mask it.</p>

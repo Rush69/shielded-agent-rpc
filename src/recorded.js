@@ -10,12 +10,18 @@ export const RECORDED_EVIDENCE = {
   // order). Unit test recomputes it with node:crypto and asserts
   // equality — edit any recorded datum and the test goes red
   // until this hash is recomputed the same way.
-  contentSha256: '2a4b620ec70fb0273268c27de149f7b86f28c033a6204f64adfc5a769d787f42',
-  reliability: 'Phone evidence: Judge demo 5/5 PASS 2026-12-16 v0.3.3, 2026-12-17 v0.4.19 testnet + mainnet (video), 2026-12-19 v0.4.20 testnet; Leak PASS v0.4.19 both networks; thin-topology/setup-hang failures also recorded (2026-12-19 retry stuck 862s on v0.4.20, fixed v0.4.21 hard cap); not a success-rate statistic.',
+  contentSha256: 'ae0a7635afd8af70f341efcc2ea04f571aea4cf2cf096a2aefec6fea8090be23',
+  reliability: 'Phone evidence: Judge demo 5/5 PASS 2026-12-16 v0.3.3, 2026-12-17 v0.4.19 testnet + mainnet (video), 2026-12-19 v0.4.20 testnet Judge, 2026-12-19 v0.4.21 testnet phone session 5/5 flows verified live (F1-F5 incl. F3 Kilo); Leak PASS v0.4.19 both networks; thin-topology/setup-hang failures also recorded (2026-12-19 retry stuck 862s on v0.4.20, fixed v0.4.21 hard cap; first v0.4.21 phone connection failed bounded fail-closed before retry passed); not a success-rate statistic.',
   label: 'Recorded, not live',
   capturedOn: '2026-12-16 to 2026-12-19 (WIB), Android phone runs + labelled Node record runs',
   note: 'Historical captures only. They do not count as verified in this session, and they do not prove the mixnet is reachable right now — use the live retry below for present state.',
   runs: [
+    {
+      at: '2026-12-19 14:15-14:21 WIB', build: 'v0.4.21', flowId: 'F1+F2+F3+F4+F5',
+      flow: 'Phone session, BSC testnet 97 (Judge retry + Wallet summary + Who sees me)', route: 'shielded via Nym mixnet',
+      result: '5/5 flows verified live this session (final banner, phone screenshots). Honest sequence: first connection failed bounded fail-closed (request not sent, no clearnet fallback); retry F1+F2 PASS, F4 tunnel unavailable; Wallet summary F3 LLM via Kilo ai-gateway.kilo.ai PASS + F5 PASS (4/5); Who sees me F4 checkip.amazonaws.com PASS, source IP differed (redacted).',
+      latency: 'tunnel setup 13.8s then 13.2s (generation 13); F3 8.6s attempt 1/2; F4 21.6s attempt 2/6 (phone screenshots)',
+    },
     {
       at: '2026-12-19 12:20 WIB', build: 'v0.4.20', flowId: 'F1+F2+F4+F5+BYPASS',
       flow: 'Judge demo full sequence, BSC testnet 97 (phone)', route: 'clearnet baseline vs shielded via Nym mixnet',
